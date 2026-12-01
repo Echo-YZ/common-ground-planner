@@ -7,8 +7,8 @@
 const D = window.TM_DATA;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const PLURAL = { apple: 'apples', pear: 'pears', carrot: 'carrots', bread: 'loaves of bread', teapot: 'teapots', boot: 'walking boots', fish: 'fish', flower: 'flowers' };
-const SHORT = { apple: 'Apple', pear: 'Pear', carrot: 'Carrot', bread: 'Bread', teapot: 'Teapot', boot: 'Boot', fish: 'Fish', flower: 'Flower' };
+const PLURAL = { apple: 'apples', pear: 'pears', carrot: 'carrots', bread: 'loaves of bread', teapot: 'teapots', boot: 'walking boots', fish: 'fish', flower: 'flowers', egg: 'eggs', jam: 'jars of jam' };
+const SHORT = { apple: 'Apple', pear: 'Pear', carrot: 'Carrot', bread: 'Bread', teapot: 'Teapot', boot: 'Boot', fish: 'Fish', flower: 'Flower', egg: 'Egg', jam: 'Jam' };
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rand = n => Math.floor(Math.random() * n);
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -47,7 +47,7 @@ const SFX = {
 function sfx(name) { if (settings.sound && SFX[name]) { try { SFX[name](); } catch (e) { /* no sound is fine */ } } }
 
 /* ---------- visual effects (skipped when reduced motion is on) ---------- */
-const KIND_COLOUR = { apple: '#C88766', pear: '#98A283', carrot: '#D98B45', bread: '#C9955B', teapot: '#6D8493', boot: '#4B5937', fish: '#3E5361', flower: '#D9A93E' };
+const KIND_COLOUR = { apple: '#C88766', pear: '#98A283', carrot: '#D98B45', bread: '#C9955B', teapot: '#6D8493', boot: '#4B5937', fish: '#3E5361', flower: '#D9A93E', egg: '#E9C98F', jam: '#8E3545' };
 const CHEERS = ['Lovely!', 'Nice one!', 'Well spotted!', 'Spot on!', 'Brilliant!'];
 let cheerN = 0;
 function burst(x, y, colour) {
@@ -501,6 +501,8 @@ function closeSheet() { if ($('#sheetLayer').hidden) return; $('#sheetLayer').hi
 const inProgress = () => G && !G.won && G.history.length > 0;
 function nextBoard() { const i = D.boards.findIndex(b => !store.cleared[b.id]); return i < 0 ? 0 : i; }
 function renderCover() {
+  const n = D.boards.filter(b => store.cleared[b.id]).length;
+  $('#stampRow').innerHTML = D.boards.map(b => `<i class="${store.cleared[b.id] ? 'on' : ''}"></i>`).join('') + `<span>${n} of ${D.boards.length} tables cleared</span>`;
   if (inProgress()) {
     const b = D.boards[G.board], cleared = G.tiles.filter(t => t.where === 'gone').length;
     $('#playLabel').textContent = 'Continue';
@@ -516,8 +518,7 @@ function renderBoards() {
     const done = !!store.cleared[b.id];
     return `<button type="button" class="board-pick${done ? ' done' : ''}" data-play="${i}">
       <span class="num" aria-hidden="true">${done ? '<svg><use href="#u-tick"/></svg>' : i + 1}</span>
-      <span><b>${b.name}</b><span class="blurb">${b.blurb}${done ? ' Cleared.' : ''}</span></span>
-      <span class="go" aria-hidden="true">Play</span></button>`;
+      <b>${b.name}</b><small>${b.layout.length} tiles${done ? ', cleared' : ''}</small></button>`;
   }).join('');
 }
 
