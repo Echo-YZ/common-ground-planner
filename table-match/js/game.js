@@ -47,7 +47,7 @@ const SFX = {
 function sfx(name) { if (settings.sound && SFX[name]) { try { SFX[name](); } catch (e) { /* no sound is fine */ } } }
 
 /* ---------- visual effects (skipped when reduced motion is on) ---------- */
-const KIND_COLOUR = { apple: '#B3765C', pear: '#729C77', carrot: '#C98F4E', bread: '#B9A06C', teapot: '#537D86', boot: '#3E5F52', fish: '#2F5058', flower: '#D3B45A', egg: '#D9D3A6', jam: '#7E3F4A' };
+const KIND_COLOUR = { apple: '#B5664E', pear: '#90A575', carrot: '#E8913A', bread: '#D29C55', teapot: '#6F8A8C', boot: '#434716', fish: '#4E6878', flower: '#E8B54A', egg: '#F2E3B0', jam: '#9E3A35' };
 const CHEERS = ['Lovely!', 'Nice one!', 'Well spotted!', 'Spot on!', 'Brilliant!'];
 let cheerN = 0;
 function burst(x, y, colour) {
@@ -56,7 +56,7 @@ function burst(x, y, colour) {
   for (let i = 0; i < 10; i++) {
     const p = document.createElement('span'), a = (i / 10) * Math.PI * 2 + Math.random() * 0.4, d = 50 + Math.random() * 45;
     p.className = 'petal';
-    p.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;--r:${rand(240) - 120}deg;--s:${16 + rand(12)}px;--c:${i % 3 ? colour : '#D3B45A'}`;
+    p.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;--r:${rand(240) - 120}deg;--s:${16 + rand(12)}px;--c:${i % 3 ? colour : '#E8B54A'}`;
     fx.appendChild(p); setTimeout(() => p.remove(), 800);
   }
 }
@@ -69,7 +69,7 @@ function cheer(x, y) {
 }
 function confetti() {
   if (reduceMotion()) return;
-  const fx = $('#fx'), cols = ['#B3765C', '#D3B45A', '#729C77', '#E3E3C9', '#537D86', '#F8F8EE'];
+  const fx = $('#fx'), cols = ['#B5664E', '#E8B54A', '#90A575', '#F4ECC8', '#6F8A8C', '#FFFBEB'];
   for (let i = 0; i < 46; i++) {
     const p = document.createElement('span');
     p.className = 'confetti';
