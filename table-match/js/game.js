@@ -1,0 +1,540 @@
+/* Table Match – a gentle three-of-a-kind stacking game for the Common Ground concept.
+   Runs in the browser with no account and no server. Every board is dealt from a hidden solution,
+   so it can always be cleared. Settings and cleared tables are kept in this browser only.
+   On the public site (and only there) anonymous event counts go to GoatCounter. */
+(function () {
+'use strict';
+const D = window.TM_DATA;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const PLURAL = { apple: 'apples', pear: 'pears', carrot: 'carrots', bread: 'loaves of bread', teapot: 'teapots', boot: 'walking boots', fish: 'fish', flower: 'flowers' };
+const SHORT = { apple: 'Apple', pear: 'Pear', carrot: 'Carrot', bread: 'Bread', teapot: 'Teapot', boot: 'Boot', fish: 'Fish', flower: 'Flower' };
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rand = n => Math.floor(Math.random() * n);
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/* ---------- kept in this browser: settings and which tables are cleared ---------- */
+const STORE_KEY = 'cg-table-match';
+const store = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } })();
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* private mode: keep going */ } }
+store.cleared = store.cleared || {};
+const settings = { tray: store.tray === 9 ? 9 : 7, names: !!store.names, size: ['m', 'l', 'xl'].includes(store.size) ? store.size : 'm' };
+
+/* ---------- anonymous counting (public site only). Only event names are sent. ---------- */
+const ANALYTICS = { goatcounter: 'future-community', hosts: ['echo-yz.github.io'] };
+const OPT_KEY = 'cg-no-count';   // shared with the planner on the same site
+function optedOut() { try { return localStorage.getItem(OPT_KEY) === '1'; } catch (e) { return false; } }
+function setOptOut(on) { try { on ? localStorage.setItem(OPT_KEY, '1') : localStorage.removeItem(OPT_KEY); } catch (e) { /* ignore */ } }
+function privacySignal() { return navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true; }
+function analyticsReady() { return !!ANALYTICS.goatcounter && ANALYTICS.hosts.includes(location.hostname); }
+function canTrack() { return analyticsReady() && !optedOut() && !privacySignal(); }
+function track(name) {
+  if (!canTrack()) return;
+  const isPage = name === '/';
+  const q = new URLSearchParams({ p: isPage ? '/table-match/' : '/table-match/' + name, t: isPage ? 'Table Match' : 'Table Match: ' + name, e: isPage ? 'false' : 'true', rnd: Math.random().toString(36).slice(2) });
+  const url = `https://${ANALYTICS.goatcounter}.goatcounter.com/count?${q}`;
+  try { if (navigator.sendBeacon && navigator.sendBeacon(url)) return; } catch (e) { /* fall through */ }
+  try { const img = new Image(); img.referrerPolicy = 'no-referrer'; img.src = url; } catch (e) { /* ignore */ }
+}
+function renderPrivacy() {
+  const s = $('#countState'), b = $('#countToggle');
+  if (!analyticsReady()) { s.textContent = 'This copy of the game doesn’t count anything.'; b.hidden = true; }
+  else if (privacySignal()) { s.textContent = 'Your browser asks not to be tracked, so nothing is counted.'; b.hidden = true; }
+  else if (optedOut()) { s.textContent = 'You’ve turned counting off in this browser.'; b.hidden = false; b.textContent = 'Turn counting back on'; }
+  else { s.textContent = 'Anonymous counting is on.'; b.hidden = false; b.textContent = 'Stop counting my visits'; }
+}
+
+let G = null;            // current game
+let tableEls = {};       // tile id -> element on the table
+let coached = false;     // the first-ever game shows where to start
+
+/* ---------- geometry ---------- */
+const overlaps = (a, b) => Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2;
+function isFree(t, tiles) {
+  if (t.where === 'held') return true;
+  if (t.where !== 'board') return false;
+  return !tiles.some(u => u.where === 'board' && u.z > t.z && overlaps(u, t));
+}
+
+/* ---------- dealing: build a hidden removal order, then give kinds to it in threes ---------- */
+function deal(boardIndex) {
+  const b = D.boards[boardIndex];
+  const tiles = b.layout.map((p, i) => ({ id: i, x: p[0], y: p[1], z: p[2], kind: null, where: 'board', clearing: false }));
+  const order = [];
+  tiles.forEach(t => { t.where = 'board'; });
+  while (order.length < tiles.length) {
+    const free = tiles.filter(t => t.where === 'board' && isFree(t, tiles));
+    const pick = free[rand(free.length)];
+    pick.where = 'gone'; order.push(pick.id);
+  }
+  const kinds = shuffle(b.kinds.slice());
+  const triples = tiles.length / 3, perWindow = Math.max(1, b.window / 3);
+  for (let start = 0; start < triples; start += perWindow) {
+    const n = Math.min(perWindow, triples - start);
+    const bag = [];
+    for (let k = start; k < start + n; k++) bag.push(kinds[k % kinds.length], kinds[k % kinds.length], kinds[k % kinds.length]);
+    shuffle(bag);
+    bag.forEach((kind, i) => { tiles[order[start * 3 + i]].kind = kind; });
+  }
+  tiles.forEach(t => { t.where = 'board'; });
+  return { tiles, solution: order };
+}
+
+function newGame(boardIndex, sameDeal) {
+  const b = D.boards[boardIndex];
+  const dealt = sameDeal && G && G.board === boardIndex ? { tiles: G.start.map(t => ({ ...t })), solution: G.solution } : deal(boardIndex);
+  G = {
+    board: boardIndex, capacity: settings.tray, tiles: dealt.tiles, solution: dealt.solution,
+    start: dealt.tiles.map(t => ({ ...t })), tray: [], held: [], roomLeft: 2, history: [], hintId: null, lost: false, won: false
+  };
+  $('#gameTitle').textContent = b.name;
+  buildTable();
+  closePanel();
+  status(b.id === 'warm-up' ? 'Tap a tile that isn’t covered. It goes into the tray below.' : 'Tap a tile that isn’t covered.');
+  render();
+  // the very first game: ring one tile so it's clear where to start
+  if (!coached && boardIndex === 0 && !Object.keys(store.cleared).length) {
+    coached = true;
+    const t = bestMove();
+    if (t) { G.hintId = t.id; render(); status(`Start here: tap the ${D.kinds[t.kind].name.toLowerCase()} with the orange ring.`); }
+  }
+  layout();   // measure again now the tray and status line are filled in
+}
+
+/* ---------- state changes ---------- */
+const snapshot = () => JSON.stringify({ w: G.tiles.map(t => [t.where, t.clearing]), tray: G.tray, held: G.held, room: G.roomLeft, lost: G.lost });
+function restore(s) {
+  const o = JSON.parse(s);
+  G.tiles.forEach((t, i) => { t.where = o.w[i][0]; t.clearing = false; if (t.where === 'tray' && o.w[i][1]) t.where = 'gone'; });
+  G.tray = o.tray.filter(id => G.tiles[id].where === 'tray'); G.held = o.held; G.roomLeft = o.room; G.lost = false; G.won = false;
+}
+const trayCount = () => G.tray.filter(id => !G.tiles[id].clearing).length;
+
+function pick(id) {
+  if (!G || G.lost || G.won) return;
+  const t = G.tiles[id];
+  if (t.where === 'board' && !isFree(t, G.tiles)) { nope(id); return; }
+  if (t.where !== 'board' && t.where !== 'held') return;
+  const fromRect = elFor(id) ? elFor(id).getBoundingClientRect() : null;
+  G.history.push(snapshot());
+  G.hintId = null;
+  if (t.where === 'held') G.held = G.held.filter(x => x !== id);
+  // keep tiles of a kind together in the tray, as in the classic game
+  let at = G.tray.length;
+  for (let i = G.tray.length - 1; i >= 0; i--) if (G.tiles[G.tray[i]].kind === t.kind && !G.tiles[G.tray[i]].clearing) { at = i + 1; break; }
+  G.tray.splice(at, 0, id);
+  t.where = 'tray';
+  const same = G.tray.filter(x => G.tiles[x].kind === t.kind && !G.tiles[x].clearing);
+  let msg;
+  if (same.length >= 3) {
+    same.slice(0, 3).forEach(x => { G.tiles[x].clearing = true; });
+    msg = `Three ${PLURAL[t.kind]} matched and cleared.`;
+    setTimeout(finishClear, reduceMotion() ? 0 : 380);
+  } else {
+    const left = G.capacity - trayCount();
+    msg = `${D.kinds[t.kind].name} added to the tray. ${left} ${left === 1 ? 'space' : 'spaces'} left.`;
+    if (left <= 0) G.lost = true;
+  }
+  render(id, fromRect);
+  status(msg, !G.lost && G.capacity - trayCount() <= 2 && same.length < 3);
+  if (G.lost) setTimeout(showLost, reduceMotion() ? 0 : 300);
+}
+function finishClear() {
+  if (!G) return;
+  let changed = false;
+  G.tiles.forEach(t => { if (t.clearing && t.where === 'tray') { t.where = 'gone'; t.clearing = false; changed = true; } });
+  G.tray = G.tray.filter(id => G.tiles[id].where === 'tray');
+  if (!changed) return;
+  if (G.tiles.every(t => t.where === 'gone')) { G.won = true; render(); setTimeout(showWon, reduceMotion() ? 0 : 250); return; }
+  render();
+}
+function nope(id) {
+  const el = elFor(id); if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+  status('That tile is covered. Clear the tiles on top of it first.', true);
+}
+function undo() {
+  if (!G || !G.history.length) { status('Nothing to undo yet.'); return; }
+  restore(G.history.pop());
+  if (!G.undoCounted) { G.undoCounted = true; track('undo'); }
+  closePanel(); render();
+  status('Undone. Take your time.');
+}
+function makeRoom() {
+  if (!G || G.won) return;
+  if (G.roomLeft <= 0) { status('Make room has been used on this board. Undo is still there.'); return; }
+  if (G.held.length) { status('Use the tiles you moved out first.'); return; }
+  const movable = G.tray.filter(id => !G.tiles[id].clearing);
+  if (!movable.length) { status('The tray is empty, so there’s nothing to move.'); return; }
+  G.history.push(snapshot());
+  const moved = movable.slice(0, 3);
+  moved.forEach(id => { G.tiles[id].where = 'held'; });
+  G.tray = G.tray.filter(id => !moved.includes(id));
+  G.held = moved; G.roomLeft--; G.lost = false; track('make-room');
+  closePanel(); render();
+  status(`Moved ${moved.length} ${moved.length === 1 ? 'tile' : 'tiles'} out of the tray. Tap ${moved.length === 1 ? 'it' : 'them'} to use ${moved.length === 1 ? 'it' : 'them'} again.`);
+}
+function bestMove() {
+  const cands = G.tiles.filter(t => isFree(t, G.tiles));
+  if (!cands.length) return null;
+  const inTray = k => G.tray.filter(id => G.tiles[id].kind === k && !G.tiles[id].clearing).length;
+  const byKind = k => cands.filter(t => t.kind === k);
+  for (const need of [2, 1]) { const c = cands.find(t => inTray(t.kind) === need); if (c) return c; }
+  const triple = cands.find(t => byKind(t.kind).length >= 3); if (triple) return triple;
+  const pair = cands.find(t => byKind(t.kind).length >= 2 && G.capacity - trayCount() >= 3); if (pair) return pair;
+  // fall back to the hidden solution: the earliest tile in it that can be tapped now
+  for (const id of G.solution) { const t = G.tiles[id]; if (isFree(t, G.tiles)) return t; }
+  return cands[0];
+}
+/* A small search for a way to clear the whole table from here. Returns the first tile of a winning path,
+   null when there is none, or undefined when the search ran out of steps (then we fall back to bestMove). */
+function solveFirst(limit = 60000) {
+  const tiles = G.tiles, cap = G.capacity;
+  const where = tiles.map(t => t.where === 'board' ? 1 : (t.where === 'held' ? 2 : 0));
+  const counts = {}; let inTray = 0;
+  G.tray.filter(id => !tiles[id].clearing).forEach(id => { const k = tiles[id].kind; counts[k] = (counts[k] || 0) + 1; inTray++; });
+  const coverers = tiles.map(t => tiles.filter(u => u.z > t.z && overlaps(u, t)).map(u => u.id));
+  const covers = tiles.map(t => tiles.filter(u => u.z < t.z && overlaps(u, t)).map(u => u.id));
+  const free = i => where[i] === 2 || (where[i] === 1 && coverers[i].every(j => where[j] !== 1));
+  const seen = new Set(); let nodes = 0;
+  const key = () => where.join('') + '|' + Object.keys(counts).filter(k => counts[k]).sort().map(k => k + counts[k]).join(',');
+  function dfs() {
+    if (++nodes > limit) throw new Error('limit');
+    if (where.every(w => w === 0)) return [];
+    const k = key(); if (seen.has(k)) return null; seen.add(k);
+    const cands = [];
+    for (let i = 0; i < where.length; i++) if (free(i)) cands.push(i);
+    const score = i => (counts[tiles[i].kind] === 2 ? 1000 : 0) + (counts[tiles[i].kind] === 1 ? 300 : 0)
+      + 20 * covers[i].filter(j => where[j] === 1).length + 10 * cands.filter(j => tiles[j].kind === tiles[i].kind).length;
+    cands.sort((a, b) => score(b) - score(a));
+    for (const i of cands) {
+      const kd = tiles[i].kind, before = counts[kd] || 0, prevW = where[i];
+      const matched = before + 1 === 3, after = matched ? inTray - 2 : inTray + 1;
+      if (!matched && after >= cap) continue;
+      where[i] = 0; counts[kd] = matched ? 0 : before + 1; inTray = after;
+      const r = dfs();
+      where[i] = prevW; counts[kd] = before; inTray = matched ? inTray + 2 : inTray - 1;
+      if (r) return [i, ...r];
+    }
+    return null;
+  }
+  try { const path = dfs(); return path ? (path.length ? tiles[path[0]] : null) : null; }
+  catch (e) { return undefined; }
+}
+function hint() {
+  if (!G || G.won) return;
+  if (G.lost) { status('The tray is full. Press Undo to take back your last move.'); return; }
+  track('hint');
+  let t = solveFirst();
+  if (t === null) {
+    G.hintId = null; render();
+    status(G.roomLeft > 0 && !G.held.length && trayCount() ? 'From here the table can’t be cleared. Undo a few moves, or try Make room.' : 'From here the table can’t be cleared. Undo a few moves and try another way.', true);
+    return;
+  }
+  if (t === undefined) t = bestMove();
+  if (!t) return;
+  G.hintId = t.id; render();
+  const el = elFor(t.id); if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
+  status(`Try the ${D.kinds[t.kind].name.toLowerCase()} with the orange ring.`);
+}
+
+/* ---------- drawing ---------- */
+function face(kind) {
+  return `<span class="tile-face"><svg aria-hidden="true" focusable="false"><use href="#i-${kind}"></use></svg><span class="tile-name">${SHORT[kind]}</span></span>`;
+}
+const elFor = id => { const t = G.tiles[id]; return t.where === 'held' ? $(`#held [data-id="${id}"]`) : (t.where === 'tray' ? $(`#tray [data-id="${id}"]`) : tableEls[id]); };
+const MIN_TILE = 56;
+function geometry() {
+  const b = D.boards[G.board];
+  const xs = b.layout.map(p => p[0]), ys = b.layout.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs) + 2, minY = Math.min(...ys), maxY = Math.max(...ys) + 2;
+  const stage = $('#stage'), cs = getComputedStyle(stage);
+  const pad = 10, spanX = maxX - minX, spanY = maxY - minY;
+  const availW = Math.min(stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), 640);
+  let unit = (availW - pad * 2) / spanX;
+  // also fit the height between the status line and the dock, but never shrink a tile below MIN_TILE
+  const top = stage.getBoundingClientRect().top + window.scrollY;
+  const availH = window.innerHeight - top - $('#dock').offsetHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 10;
+  const unitH = (availH - pad * 2 - 6) / spanY, minUnit = (MIN_TILE + 5) / 2 + 0.5;
+  if (unitH < unit) unit = Math.max(unitH, Math.min(unit, minUnit));
+  return { minX, minY, unit, pad, w: spanX * unit + pad * 2, h: spanY * unit + pad * 2 + 6 };
+}
+function buildTable() {
+  const table = $('#table'); table.innerHTML = ''; tableEls = {};
+  table.classList.toggle('names', settings.names);
+  // reading order for keyboard and screen readers: top to bottom, left to right, upper layers first
+  const order = G.tiles.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x) || (b.z - a.z));
+  order.forEach(t => {
+    const el = document.createElement('button');
+    el.type = 'button'; el.className = 'tile'; el.dataset.id = t.id;
+    el.innerHTML = face(t.kind);
+    el.addEventListener('click', () => pick(t.id));
+    table.appendChild(el); tableEls[t.id] = el;
+  });
+  layout();
+}
+function layout() {
+  if (!G) return;
+  const g = geometry(), table = $('#table');
+  table.style.width = g.w + 'px'; table.style.height = g.h + 'px';
+  const size = g.unit * 2 - 5;
+  G.tiles.forEach(t => {
+    const el = tableEls[t.id]; if (!el) return;
+    el.style.width = el.style.height = size + 'px';
+    el.style.left = (g.pad + (t.x - g.minX) * g.unit + 3 - t.z * 3) + 'px';
+    el.style.top = (g.pad + (t.y - g.minY) * g.unit + 3 - t.z * 4) + 'px';
+    el.style.zIndex = 10 + t.z * 10;
+  });
+}
+function render(movedId, fromRect) {
+  const b = D.boards[G.board];
+  // table
+  G.tiles.forEach(t => {
+    const el = tableEls[t.id]; if (!el) return;
+    const onBoard = t.where === 'board';
+    el.hidden = !onBoard;
+    if (!onBoard) return;
+    const free = isFree(t, G.tiles);
+    el.classList.toggle('covered', !free);
+    el.classList.toggle('hint', G.hintId === t.id);
+    el.tabIndex = free ? 0 : -1;
+    el.setAttribute('aria-hidden', free ? 'false' : 'true');
+    el.setAttribute('aria-label', free ? `${D.kinds[t.kind].name}${G.hintId === t.id ? ', suggested' : ''}` : 'Covered tile');
+    // a small count on stacks, so piles are easy to read
+    const below = G.tiles.filter(u => u.where === 'board' && u.x === t.x && u.y === t.y && u.z < t.z).length;
+    let badge = el.querySelector('.pile-count');
+    if (free && below > 0) { if (!badge) { badge = document.createElement('span'); badge.className = 'pile-count'; badge.setAttribute('aria-hidden', 'true'); el.appendChild(badge); } badge.textContent = below + 1; }
+    else if (badge) badge.remove();
+  });
+  // held
+  const held = $('#held');
+  held.hidden = !G.held.length;
+  $$('.tile', held).forEach(e => e.remove());
+  G.held.forEach(id => {
+    const t = G.tiles[id], el = document.createElement('button');
+    el.type = 'button'; el.className = 'tile' + (G.hintId === id ? ' hint' : ''); el.dataset.id = id;
+    el.setAttribute('aria-label', `${D.kinds[t.kind].name}, moved out of the tray`);
+    el.innerHTML = face(t.kind); el.addEventListener('click', () => pick(id));
+    held.appendChild(el);
+  });
+  // tray
+  const tray = $('#tray');
+  tray.style.setProperty('--cols', G.capacity <= 7 ? G.capacity : 5);
+  const slots = [];
+  for (let i = 0; i < G.capacity; i++) {
+    const id = G.tray[i];
+    if (id === undefined) { slots.push('<div class="slot" role="listitem" aria-label="Empty space"></div>'); continue; }
+    const t = G.tiles[id];
+    slots.push(`<div class="slot${t.clearing ? ' clearing' : ''}" role="listitem" data-id="${id}" aria-label="${D.kinds[t.kind].name}">${face(t.kind)}</div>`);
+  }
+  tray.innerHTML = slots.join('');
+  tray.classList.toggle('names', settings.names);
+  const left = G.capacity - trayCount();
+  const low = left <= 2 && !G.won;
+  tray.classList.toggle('low', low);
+  const tl = $('#trayLeft'); tl.textContent = left <= 0 ? 'Tray full' : `${left} ${left === 1 ? 'space' : 'spaces'} left`; tl.classList.toggle('low', low);
+  // actions and progress
+  const cleared = G.tiles.filter(t => t.where === 'gone' || t.clearing).length;
+  $('#progress').textContent = `${cleared} of ${G.tiles.length} cleared`;
+  $('#meterFill').style.width = (100 * cleared / G.tiles.length) + '%';
+  $('#undoBtn').disabled = !G.history.length;
+  $('#roomBtn').disabled = G.roomLeft <= 0 || G.held.length > 0 || !trayCount();
+  $('#roomLeft').textContent = `${G.roomLeft} left`;
+  $('#hintBtn').disabled = G.won;
+  // fly the tapped tile into its slot so people can see where it went
+  if (movedId != null && fromRect && !reduceMotion()) {
+    const target = $(`#tray [data-id="${movedId}"]`);
+    if (target) {
+      const to = target.getBoundingClientRect();
+      const fly = document.createElement('div');
+      fly.className = 'fly'; fly.innerHTML = face(G.tiles[movedId].kind);
+      Object.assign(fly.style, { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px' });
+      const sx = fromRect.width / to.width, sy = fromRect.height / to.height;
+      fly.style.transform = `translate(${fromRect.left - to.left}px, ${fromRect.top - to.top}px) scale(${sx}, ${sy})`;
+      fly.style.transformOrigin = '0 0';
+      target.style.visibility = 'hidden';
+      document.body.appendChild(fly);
+      requestAnimationFrame(() => requestAnimationFrame(() => { fly.style.transform = 'none'; }));
+      const done = () => { fly.remove(); const t2 = $(`#tray [data-id="${movedId}"]`); if (t2) t2.style.visibility = ''; };
+      fly.addEventListener('transitionend', done, { once: true }); setTimeout(done, 400);
+    }
+  }
+}
+function status(msg, warn) { const s = $('#status'); s.textContent = msg; s.classList.toggle('warn', !!warn); }
+
+/* ---------- dialogs: result panels and sheets ---------- */
+let lastFocus = null;
+const openLayer = () => $$('.overlay').find(o => !o.hidden);
+function openPanel(title, body, actions, art) {
+  lastFocus = document.activeElement;
+  $('#panelTitle').textContent = title; $('#panelBody').innerHTML = body;
+  $('#panelArt').innerHTML = art ? [0, 1, 2].map(() => `<span class="pt">${face(art).replace('<span class="tile-name">' + SHORT[art] + '</span>', '')}</span>`).join('') : '';
+  $('#panelActions').innerHTML = actions.map(a => `<button type="button" class="btn ${a.secondary ? 'secondary' : ''}" data-panel="${a.id}">${a.label}</button>`).join('');
+  $('#overlay').hidden = false;
+  const first = $('#panelActions .btn'); (first || $('#panelTitle')).focus();
+}
+function closePanel() { if ($('#overlay').hidden) return; $('#overlay').hidden = true; if (lastFocus && document.contains(lastFocus) && !lastFocus.closest('[hidden]')) lastFocus.focus(); }
+function showLost() {
+  if (!G || !G.lost) return;
+  track('tray-full/' + D.boards[G.board].id);
+  const acts = [{ id: 'undo', label: 'Undo my last move' }];
+  if (G.roomLeft > 0 && !G.held.length) acts.push({ id: 'room', label: `Make room (${G.roomLeft} left)`, secondary: true });
+  acts.push({ id: 'restart', label: 'Start this table again', secondary: true });
+  openPanel('The tray is full', '<p>No harm done. Undo your last move and try a different tile, or make room in the tray.</p>', acts);
+}
+function showWon() {
+  const b = D.boards[G.board], next = G.board + 1 < D.boards.length;
+  store.cleared[b.id] = true; save(); renderBoards(); track('won/' + b.id);
+  const acts = [];
+  if (next) acts.push({ id: 'next', label: `Next table: ${D.boards[G.board + 1].name}` });
+  else acts.push({ id: 'menu', label: 'Back to the menu' });
+  acts.push({ id: 'again', label: 'Play this table again', secondary: true });
+  if (next) acts.push({ id: 'menu', label: 'Back to the menu', secondary: true });
+  const allDone = D.boards.every(x => store.cleared[x.id]);
+  openPanel('The table is clear', `<p>Well played. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'flower');
+}
+const SHEETS = { tables: 'Tables', how: 'How to play', settings: 'Settings' };
+function openSheet(name) {
+  lastFocus = document.activeElement;
+  $('#sheetTitle').textContent = SHEETS[name];
+  $$('[data-body]').forEach(s => { s.hidden = s.dataset.body !== name; });
+  if (name === 'settings') { renderPrivacy(); $('#trayNote').hidden = true; }
+  if (name === 'tables') renderBoards();
+  $('#sheetLayer').hidden = false;
+  $('#sheetLayer .panel').scrollTop = 0;
+  $('#sheetTitle').focus();
+  track('menu/' + name);
+}
+function closeSheet() { if ($('#sheetLayer').hidden) return; $('#sheetLayer').hidden = true; if (lastFocus && document.contains(lastFocus) && !lastFocus.closest('[hidden]')) lastFocus.focus(); }
+
+/* ---------- cover and tables ---------- */
+const inProgress = () => G && !G.won && G.history.length > 0;
+function nextBoard() { const i = D.boards.findIndex(b => !store.cleared[b.id]); return i < 0 ? 0 : i; }
+function renderCover() {
+  if (inProgress()) {
+    const b = D.boards[G.board], cleared = G.tiles.filter(t => t.where === 'gone').length;
+    $('#playLabel').textContent = 'Continue';
+    $('#playNext').textContent = `${b.name}, ${cleared} of ${G.tiles.length} cleared`;
+  } else {
+    const i = nextBoard(), all = D.boards.every(b => store.cleared[b.id]);
+    $('#playLabel').textContent = 'Play';
+    $('#playNext').textContent = all ? 'All tables cleared. Play the warm-up again' : `${D.boards[i].name}, table ${i + 1} of ${D.boards.length}`;
+  }
+}
+function renderBoards() {
+  $('#boardList').innerHTML = D.boards.map((b, i) => {
+    const done = !!store.cleared[b.id];
+    return `<button type="button" class="board-pick${done ? ' done' : ''}" data-play="${i}">
+      <span class="num" aria-hidden="true">${done ? '<svg><use href="#u-tick"/></svg>' : i + 1}</span>
+      <span><b>${b.name}</b><span class="blurb">${b.blurb}${done ? ' Cleared.' : ''}</span></span>
+      <span class="go" aria-hidden="true">Play</span></button>`;
+  }).join('');
+}
+
+/* ---------- views ---------- */
+function show(view) {
+  $$('[data-view]').forEach(v => { v.hidden = v.dataset.view !== view; });
+  window.scrollTo(0, 0);
+}
+function enterPlay() {
+  show('play');
+  if (location.hash !== '#play') location.hash = 'play';
+  layout();
+  $('#gameTitle').focus({ preventScroll: true });
+}
+function startBoard(i) {
+  closeSheet(); closePanel();
+  show('play');
+  newGame(i);
+  track('start/' + D.boards[i].id);
+  if (location.hash !== '#play') location.hash = 'play';
+  $('#gameTitle').focus({ preventScroll: true });
+}
+function play() { if (inProgress()) enterPlay(); else startBoard(nextBoard()); }
+function goHome() {
+  closePanel(); closeSheet(); show('cover'); renderCover();
+  if (location.hash === '#play') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; } }
+  $('#coverTitle').focus({ preventScroll: true });
+}
+function applySize() {
+  document.documentElement.dataset.size = settings.size;
+  $$('.textsize button').forEach(b => b.setAttribute('aria-pressed', b.dataset.size === settings.size ? 'true' : 'false'));
+}
+
+/* ---------- wiring ---------- */
+document.addEventListener('click', e => {
+  if (e.target.classList && e.target.classList.contains('overlay')) {   // tap outside a sheet closes it; result panels stay
+    if (e.target.id === 'sheetLayer') closeSheet();
+    return;
+  }
+  const t = e.target.closest('button,a'); if (!t) return;
+  const d = t.dataset;
+  if (d.play !== undefined) { startBoard(+d.play); return; }
+  if (d.sheet) { openSheet(d.sheet); return; }
+  if (d.closePlay !== undefined) { closeSheet(); play(); return; }
+  if (d.size && t.closest('.textsize')) {
+    settings.size = d.size; store.size = d.size; save(); applySize(); track('text-size/' + d.size);
+    if (G && !$('[data-view="play"]').hidden) layout();
+    return;
+  }
+  if (d.panel) {
+    const act = d.panel;
+    if (act === 'undo') undo();
+    else if (act === 'room') makeRoom();
+    else if (act === 'restart' || act === 'again') { newGame(G.board, act === 'restart'); $('#gameTitle').focus(); }
+    else if (act === 'next') { newGame(G.board + 1); track('start/' + D.boards[G.board].id); $('#gameTitle').focus(); }
+    else if (act === 'menu') goHome();
+  }
+});
+$('#playBtn').addEventListener('click', play);
+$('#sheetClose').addEventListener('click', closeSheet);
+$('#undoBtn').addEventListener('click', undo);
+$('#hintBtn').addEventListener('click', hint);
+$('#roomBtn').addEventListener('click', makeRoom);
+$('#backBtn').addEventListener('click', goHome);
+$('#restartBtn').addEventListener('click', () => { newGame(G.board, true); track('restart'); status('Started this table again, with the same tiles.'); });
+$$('input[name="tray"]').forEach(r => r.addEventListener('change', () => {
+  settings.tray = +r.value; store.tray = settings.tray; save(); track('settings/tray-' + settings.tray);
+  $('#trayNote').hidden = !inProgress();
+}));
+$('#names').addEventListener('change', e => {
+  settings.names = e.target.checked; store.names = settings.names; save(); track('settings/names-' + (settings.names ? 'on' : 'off'));
+  if (G) { $('#table').classList.toggle('names', settings.names); render(); }
+});
+$('#countToggle').addEventListener('click', () => {
+  if (optedOut()) { setOptOut(false); track('counting-back-on'); } else { track('counting-turned-off'); setOptOut(true); }
+  renderPrivacy();
+});
+document.addEventListener('keydown', e => {
+  const layer = openLayer();
+  if (e.key === 'Escape' && layer) {
+    if (layer.id === 'sheetLayer') closeSheet();
+    else if (G && !G.won) closePanel();
+    return;
+  }
+  if (e.key === 'Tab' && layer) {      // keep keyboard focus inside the open dialog
+    const f = $$('button:not([disabled]),input:not([disabled]),a[href]', layer).filter(x => !x.closest('[hidden]'));
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !layer.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !layer.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    return;
+  }
+  if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !$('[data-view="play"]').hidden && !layer) { e.preventDefault(); undo(); }
+});
+window.addEventListener('hashchange', () => { if (location.hash !== '#play' && !$('[data-view="play"]').hidden) goHome(); });
+let rT = null;
+window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G && !$('[data-view="play"]').hidden) layout(); }, 60); });
+
+/* ---------- start ---------- */
+$('#icons').innerHTML = window.TM_ICONS;
+const art = (k, cls) => `<span class="ct ${cls}">${face(k).replace('<span class="tile-name">' + SHORT[k] + '</span>', '')}</span>`;
+$('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('teapot', 'm');
+$('input[name="tray"][value="' + settings.tray + '"]').checked = true;
+$('#names').checked = settings.names;
+applySize(); renderBoards(); renderCover();
+if (location.hash === '#play') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
+track('/');
+
+/* For automated checks only. */
+window.TM = { get game() { return G; }, pick, undo, hint, makeRoom, isFree: id => isFree(G.tiles[id], G.tiles), deal, store };
+})();
