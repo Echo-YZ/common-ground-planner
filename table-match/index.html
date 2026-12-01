@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#98A283">
+<meta name="theme-color" content="#729C77">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Table Match: a gentle three-of-a-kind tile game from the Common Ground student concept. No timer, unlimited undo.">
 <title>Table Match | Common Ground</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='48' height='48' rx='10' fill='%232F3923'/%3E%3Crect x='6' y='6' width='48' height='48' rx='10' fill='%23FFFCF7' stroke='%232F3923' stroke-width='4'/%3E%3Ccircle cx='30' cy='32' r='13' fill='%23C88766' stroke='%2322281A' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='48' height='48' rx='10' fill='%231A2A27'/%3E%3Crect x='6' y='6' width='48' height='48' rx='10' fill='%23F8F8EE' stroke='%231A2A27' stroke-width='4'/%3E%3Ccircle cx='30' cy='32' r='13' fill='%23B3765C' stroke='%231A2A27' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/game.css">
 <script src="js/levels.js" defer></script>
 <script src="js/game.js" defer></script>
@@ -42,7 +42,7 @@
       <p class="ribbon"><span>A Common Ground game</span></p>
     </div>
     <p class="cover-line">Match three of a kind to clear the table. No timer, and you can always undo.</p>
-    <button type="button" class="play-btn" id="playBtn"><span id="playLabel">Play</span><small id="playNext">Warm-up, table 1 of 12</small></button>
+    <button type="button" class="play-btn" id="playBtn"><span id="playLabel">Play</span><small id="playNext">Warm-up, table 1 of 18</small></button>
     <p class="stamp-row" id="stampRow"></p>
     <nav class="cover-menu" aria-label="More">
       <button type="button" class="tool" data-sheet="tables"><svg aria-hidden="true"><use href="#u-tables"/></svg><span>Tables</span></button>
@@ -98,8 +98,8 @@
     </div>
 
     <section data-body="tables">
-      <p>12 tables, from a gentle warm-up to The Long Table. Every one can be cleared, and you can start with any of them.</p>
-      <div class="boards" id="boardList"></div>
+      <p>18 tables in two parts. Every one can be cleared, and you can start with any of them.</p>
+      <div id="boardList"></div>
     </section>
 
     <section data-body="how" hidden>

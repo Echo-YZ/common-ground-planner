@@ -47,7 +47,7 @@ const SFX = {
 function sfx(name) { if (settings.sound && SFX[name]) { try { SFX[name](); } catch (e) { /* no sound is fine */ } } }
 
 /* ---------- visual effects (skipped when reduced motion is on) ---------- */
-const KIND_COLOUR = { apple: '#C88766', pear: '#98A283', carrot: '#D98B45', bread: '#C9955B', teapot: '#6D8493', boot: '#4B5937', fish: '#3E5361', flower: '#D9A93E', egg: '#E9C98F', jam: '#8E3545' };
+const KIND_COLOUR = { apple: '#B3765C', pear: '#729C77', carrot: '#C98F4E', bread: '#B9A06C', teapot: '#537D86', boot: '#3E5F52', fish: '#2F5058', flower: '#D3B45A', egg: '#D9D3A6', jam: '#7E3F4A' };
 const CHEERS = ['Lovely!', 'Nice one!', 'Well spotted!', 'Spot on!', 'Brilliant!'];
 let cheerN = 0;
 function burst(x, y, colour) {
@@ -56,7 +56,7 @@ function burst(x, y, colour) {
   for (let i = 0; i < 10; i++) {
     const p = document.createElement('span'), a = (i / 10) * Math.PI * 2 + Math.random() * 0.4, d = 50 + Math.random() * 45;
     p.className = 'petal';
-    p.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;--r:${rand(240) - 120}deg;--s:${16 + rand(12)}px;--c:${i % 3 ? colour : '#D9A93E'}`;
+    p.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;--r:${rand(240) - 120}deg;--s:${16 + rand(12)}px;--c:${i % 3 ? colour : '#D3B45A'}`;
     fx.appendChild(p); setTimeout(() => p.remove(), 800);
   }
 }
@@ -69,7 +69,7 @@ function cheer(x, y) {
 }
 function confetti() {
   if (reduceMotion()) return;
-  const fx = $('#fx'), cols = ['#C88766', '#D9A93E', '#98A283', '#F0DDC6', '#6D8493', '#FFFCF7'];
+  const fx = $('#fx'), cols = ['#B3765C', '#D3B45A', '#729C77', '#E3E3C9', '#537D86', '#F8F8EE'];
   for (let i = 0; i < 46; i++) {
     const p = document.createElement('span');
     p.className = 'confetti';
@@ -132,8 +132,22 @@ function isFree(t, tiles) {
 }
 
 /* ---------- dealing: build a hidden removal order, then give kinds to it in threes ---------- */
+// Deal from a hidden solution. Kinds are mixed within each window of the solution; on the deeper tables
+// (window 12) a deal is only kept if following the solution never needs more than 6 tray spaces.
 function deal(boardIndex) {
   const b = D.boards[boardIndex];
+  for (let tries = 0; tries < 400; tries++) {
+    const d = dealOnce(b, b.window);
+    if (b.window <= 9 || solutionTray(d) <= 6) return d;
+  }
+  return dealOnce(b, 9);
+}
+function solutionTray(d) {
+  const c = {}; let n = 0, max = 0;
+  d.solution.forEach(id => { const k = d.tiles[id].kind; c[k] = (c[k] || 0) + 1; n++; if (c[k] === 3) { c[k] = 0; n -= 3; } max = Math.max(max, n); });
+  return max;
+}
+function dealOnce(b, windowSize) {
   const tiles = b.layout.map((p, i) => ({ id: i, x: p[0], y: p[1], z: p[2], kind: null, where: 'board', clearing: false }));
   const order = [];
   tiles.forEach(t => { t.where = 'board'; });
@@ -143,7 +157,7 @@ function deal(boardIndex) {
     pick.where = 'gone'; order.push(pick.id);
   }
   const kinds = shuffle(b.kinds.slice());
-  const triples = tiles.length / 3, perWindow = Math.max(1, b.window / 3);
+  const triples = tiles.length / 3, perWindow = Math.max(1, windowSize / 3);
   for (let start = 0; start < triples; start += perWindow) {
     const n = Math.min(perWindow, triples - start);
     const bag = [];
@@ -172,7 +186,7 @@ function newGame(boardIndex, sameDeal) {
   if (!coached && boardIndex === 0 && !Object.keys(store.cleared).length) {
     coached = true;
     const t = bestMove();
-    if (t) { G.hintId = t.id; render(); status(`Start here: tap the ${D.kinds[t.kind].name.toLowerCase()} with the orange ring.`); }
+    if (t) { G.hintId = t.id; render(); status(`Start here: tap the ${D.kinds[t.kind].name.toLowerCase()} with the ring around it.`); }
   }
   layout();   // measure again now the tray and status line are filled in
 }
@@ -320,7 +334,7 @@ function hint() {
   if (!t) return;
   G.hintId = t.id; render(); sfx('hint');
   const el = elFor(t.id); if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
-  status(`Try the ${D.kinds[t.kind].name.toLowerCase()} with the orange ring.`);
+  status(`Try the ${D.kinds[t.kind].name.toLowerCase()} with the ring around it.`);
 }
 
 /* ---------- drawing ---------- */
@@ -513,12 +527,16 @@ function renderCover() {
     $('#playNext').textContent = all ? 'All tables cleared. Play the warm-up again' : `${D.boards[i].name}, table ${i + 1} of ${D.boards.length}`;
   }
 }
+const PARTS = { 1: ['Part 1: Around the neighbourhood', ''], 2: ['Part 2: Tall tables', 'Taller piles, in shapes inspired by classic mahjong-solitaire layouts. Plan a few moves ahead.'] };
 function renderBoards() {
-  $('#boardList').innerHTML = D.boards.map((b, i) => {
-    const done = !!store.cleared[b.id];
-    return `<button type="button" class="board-pick${done ? ' done' : ''}" data-play="${i}">
-      <span class="num" aria-hidden="true">${done ? '<svg><use href="#u-tick"/></svg>' : i + 1}</span>
-      <b>${b.name}</b><small>${b.layout.length} tiles${done ? ', cleared' : ''}</small></button>`;
+  $('#boardList').innerHTML = Object.keys(PARTS).map(part => {
+    const items = D.boards.map((b, i) => [b, i]).filter(([b]) => String(b.part) === part);
+    return `<h3 class="part-head">${PARTS[part][0]}</h3>${PARTS[part][1] ? `<p class="part-note">${PARTS[part][1]}</p>` : ''}<div class="boards">` + items.map(([b, i]) => {
+      const done = !!store.cleared[b.id];
+      return `<button type="button" class="board-pick${done ? ' done' : ''}" data-play="${i}">
+        <span class="num" aria-hidden="true">${done ? '<svg><use href="#u-tick"/></svg>' : i + 1}</span>
+        <b>${b.name}</b><small>${b.layout.length} tiles${done ? ', cleared' : ''}</small></button>`;
+    }).join('') + '</div>';
   }).join('');
 }
 
