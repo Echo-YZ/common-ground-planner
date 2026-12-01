@@ -35,7 +35,7 @@ Running `python3 tools/build.py '' index.html` switches counting off.
 A gentle three-of-a-kind tile game on the Common Ground theme, designed with older players in mind: a cover with one big Play button, no timer or score, unlimited undo, a hint that always leads to a cleared table, tiles at least 56px wide on phones, a choice of 7 or 9 tray spaces, and 18 tables in two parts: twelve around the neighbourhood, then six taller tables in shapes inspired by classic mahjong-solitaire layouts. Colours follow a palette taken from Alphonse Mucha’s “Zodiac”. Every table is dealt from a hidden solution, so it can always be cleared.
 
 - Files: `table-match/index.html`, `table-match/css/game.css`, `table-match/js/levels.js` (tables, tiles, icons), `table-match/js/game.js`.
-- Settings and cleared tables are kept in the browser only (`localStorage` key `cg-table-match`).
+- Players, auto-saved games, stars, best scores and settings are kept in the browser only (`localStorage` key `cg-table-match`). Several players can share one device; the Scores board ranks them locally. Scoring never uses time: 10 points a tile, plus bonuses for no hints, no undo and no Make room.
 - Anonymous counts go to the same GoatCounter site, with paths starting `/table-match/` (for example `/table-match/start/warm-up`, `/table-match/won/sunday`). Do Not Track, Global Privacy Control and the shared “Stop counting my visits” switch are respected. Nothing is counted on local copies.
 - Built with AI assistance as a prototype for discussion. Not tested with real players.
 

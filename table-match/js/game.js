@@ -11,13 +11,21 @@ const PLURAL = { apple: 'apples', pear: 'pears', carrot: 'carrots', bread: 'loav
 const SHORT = { apple: 'Apple', pear: 'Pear', carrot: 'Carrot', bread: 'Bread', teapot: 'Teapot', boot: 'Boot', fish: 'Fish', flower: 'Flower', egg: 'Egg', jam: 'Jam' };
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rand = n => Math.floor(Math.random() * n);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 /* ---------- kept in this browser: settings and which tables are cleared ---------- */
 const STORE_KEY = 'cg-table-match';
 const store = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } })();
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* private mode: keep going */ } }
-store.cleared = store.cleared || {};
+/* Players: each has their own cleared tables, best scores and one auto-saved game. Older saves become Player 1. */
+store.players = Array.isArray(store.players) ? store.players.filter(p => p && p.id && p.name) : [];
+if (!store.players.length) store.players.push({ id: 'p1', name: 'Player 1', cleared: store.cleared || {}, best: {}, save: null });
+delete store.cleared;
+store.players.forEach(p => { p.cleared = p.cleared || {}; p.best = p.best || {}; if (p.save === undefined) p.save = null; });
+if (!store.players.some(p => p.id === store.current)) store.current = store.players[0].id;
+const player = () => store.players.find(p => p.id === store.current) || store.players[0];
+save();
 const settings = { tray: store.tray === 9 ? 9 : 7, names: !!store.names, size: ['m', 'l', 'xl'].includes(store.size) ? store.size : 'm', sound: store.sound !== false };
 
 /* ---------- sound: small synthesised effects, no audio files ---------- */
@@ -174,8 +182,10 @@ function newGame(boardIndex, sameDeal) {
   const dealt = sameDeal && G && G.board === boardIndex ? { tiles: G.start.map(t => ({ ...t })), solution: G.solution } : deal(boardIndex);
   G = {
     board: boardIndex, capacity: settings.tray, tiles: dealt.tiles, solution: dealt.solution,
-    start: dealt.tiles.map(t => ({ ...t })), tray: [], held: [], roomLeft: 2, history: [], hintId: null, lost: false, won: false
+    start: dealt.tiles.map(t => ({ ...t })), tray: [], held: [], roomLeft: 2, history: [], hintId: null, lost: false, won: false,
+    used: { hint: 0, undo: 0, room: 0 }
   };
+  player().save = null; save();   // a new table replaces this player's saved game
   $('#gameTitle').textContent = b.name;
   buildTable();
   closePanel();
@@ -183,7 +193,7 @@ function newGame(boardIndex, sameDeal) {
   status(b.id === 'warm-up' ? 'Tap a tile that isn’t covered. It goes into the tray below.' : 'Tap a tile that isn’t covered.');
   render();
   // the very first game: ring one tile so it's clear where to start
-  if (!coached && boardIndex === 0 && !Object.keys(store.cleared).length) {
+  if (!coached && boardIndex === 0 && !Object.keys(player().cleared).length) {
     coached = true;
     const t = bestMove();
     if (t) { G.hintId = t.id; render(); status(`Start here: tap the ${D.kinds[t.kind].name.toLowerCase()} with the ring around it.`); }
@@ -198,6 +208,64 @@ function restore(s) {
   G.tiles.forEach((t, i) => { t.where = o.w[i][0]; t.clearing = false; if (t.where === 'tray' && o.w[i][1]) t.where = 'gone'; });
   G.tray = o.tray.filter(id => G.tiles[id].where === 'tray'); G.held = o.held; G.roomLeft = o.room; G.lost = false; G.won = false;
 }
+/* ---------- auto-save: the current player's game is kept after every move ---------- */
+function autosave() {
+  if (!G || G.won) return;
+  const p = player();
+  p.save = { v: 1, board: D.boards[G.board].id, capacity: G.capacity, start: G.start, solution: G.solution, now: snapshot(),
+    history: G.history.slice(-40), used: G.used, at: Date.now() };
+  save();
+}
+function loadSave() {
+  const s = player().save; G = null;
+  if (!s) return false;
+  const bi = D.boards.findIndex(b => b.id === s.board);
+  if (bi < 0 || !Array.isArray(s.start) || s.start.length !== D.boards[bi].layout.length) { player().save = null; save(); return false; }
+  G = { board: bi, capacity: s.capacity === 9 ? 9 : 7, tiles: s.start.map(t => ({ ...t })), solution: s.solution, start: s.start.map(t => ({ ...t })),
+    tray: [], held: [], roomLeft: 2, history: Array.isArray(s.history) ? s.history : [], hintId: null, lost: false, won: false,
+    used: Object.assign({ hint: 0, undo: 0, room: 0 }, s.used) };
+  restore(s.now);
+  G.lost = trayCount() >= G.capacity;
+  $('#gameTitle').textContent = D.boards[bi].name;
+  buildTable(); render();
+  status(`Welcome back. ${D.boards[bi].name} is just as you left it.`);
+  return true;
+}
+// Every move is saved straight away. If the game is open in another tab, pick up its changes rather than overwrite them.
+window.addEventListener('storage', e => {
+  if (e.key !== STORE_KEY || !e.newValue) return;
+  let next; try { next = JSON.parse(e.newValue); } catch (err) { return; }
+  if (!next || !Array.isArray(next.players) || !next.players.length) return;
+  const playing = !$('[data-view="play"]').hidden;
+  const mine = playing && G ? player().save : undefined;
+  Object.keys(store).forEach(k => delete store[k]); Object.assign(store, next);
+  if (playing && G) { const p = player(); if (p) p.save = mine; }
+  else loadSave();
+  renderCover(); renderBoards();
+});
+
+/* ---------- scores: quality of the clear, never time ---------- */
+function scoreFor(g) {
+  const n = g.tiles.length, u = g.used;
+  const parts = [['Cleared ' + n + ' tiles', 10 * n, true], ['No hints', 5 * n, !u.hint], ['No undo', 5 * n, !u.undo], ['No Make room', 3 * n, !u.room]];
+  const total = parts.reduce((a, p) => a + (p[2] ? p[1] : 0), 0);
+  const stars = 1 + (!u.hint ? 1 : 0) + (!u.undo && !u.room ? 1 : 0);
+  return { total, stars, parts };
+}
+let lastResult = null;
+function record() {
+  const b = D.boards[G.board], p = player(), sc = scoreFor(G), prev = p.best[b.id];
+  const isBest = !prev || sc.total > prev.score;
+  if (isBest) p.best[b.id] = { score: sc.total, stars: Math.max(sc.stars, prev ? prev.stars : 0), at: Date.now() };
+  else if (sc.stars > prev.stars) prev.stars = sc.stars;
+  p.cleared[b.id] = true; p.save = null; save();
+  lastResult = { sc, isBest, prev: prev ? prev.score : null };
+  track('stars/' + sc.stars);
+}
+const starRow = (n, label) => `<span class="stars" role="img" aria-label="${label || n + ' of 3 stars'}">${[1, 2, 3].map(i => `<svg class="${i <= n ? 'on' : ''}"><use href="#u-star"/></svg>`).join('')}</span>`;
+const totals = p => ({ score: D.boards.reduce((a, b) => a + (p.best[b.id] ? p.best[b.id].score : 0), 0),
+  stars: D.boards.reduce((a, b) => a + (p.best[b.id] ? p.best[b.id].stars : 0), 0), tables: D.boards.filter(b => p.cleared[b.id]).length });
+
 const trayCount = () => G.tray.filter(id => !G.tiles[id].clearing).length;
 
 function pick(id) {
@@ -235,6 +303,7 @@ function pick(id) {
     if (left <= 0) G.lost = true;
   }
   render(id, fromRect);
+  autosave();
   status(msg, !G.lost && G.capacity - trayCount() <= 2 && same.length < 3);
   if (G.lost) setTimeout(showLost, reduceMotion() ? 0 : 300);
 }
@@ -244,8 +313,8 @@ function finishClear() {
   G.tiles.forEach(t => { if (t.clearing && t.where === 'tray') { t.where = 'gone'; t.clearing = false; changed = true; } });
   G.tray = G.tray.filter(id => G.tiles[id].where === 'tray');
   if (!changed) return;
-  if (G.tiles.every(t => t.where === 'gone')) { G.won = true; render(); sfx('win'); confetti(); setTimeout(showWon, reduceMotion() ? 0 : 650); return; }
-  render();
+  if (G.tiles.every(t => t.where === 'gone')) { G.won = true; record(); render(); sfx('win'); confetti(); setTimeout(showWon, reduceMotion() ? 0 : 650); return; }
+  render(); autosave();
 }
 function nope(id) {
   const el = elFor(id); if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
@@ -254,9 +323,9 @@ function nope(id) {
 }
 function undo() {
   if (!G || !G.history.length) { status('Nothing to undo yet.'); return; }
-  restore(G.history.pop());
+  restore(G.history.pop()); G.used.undo++;
   if (!G.undoCounted) { G.undoCounted = true; track('undo'); }
-  closePanel(); render(); sfx('undo');
+  closePanel(); render(); sfx('undo'); autosave();
   status('Undone. Take your time.');
 }
 function makeRoom() {
@@ -269,8 +338,8 @@ function makeRoom() {
   const moved = movable.slice(0, 3);
   moved.forEach(id => { G.tiles[id].where = 'held'; });
   G.tray = G.tray.filter(id => !moved.includes(id));
-  G.held = moved; G.roomLeft--; G.lost = false; track('make-room'); sfx('room');
-  closePanel(); render();
+  G.held = moved; G.roomLeft--; G.lost = false; G.used.room++; track('make-room'); sfx('room');
+  closePanel(); render(); autosave();
   status(`Moved ${moved.length} ${moved.length === 1 ? 'tile' : 'tiles'} out of the tray. Tap ${moved.length === 1 ? 'it' : 'them'} to use ${moved.length === 1 ? 'it' : 'them'} again.`);
 }
 function bestMove() {
@@ -323,7 +392,7 @@ function solveFirst(limit = 60000) {
 function hint() {
   if (!G || G.won) return;
   if (G.lost) { status('The tray is full. Press Undo to take back your last move.'); return; }
-  track('hint');
+  track('hint'); G.used.hint++; autosave();
   let t = solveFirst();
   if (t === null) {
     G.hintId = null; render();
@@ -519,22 +588,28 @@ function showLost() {
 }
 function showWon() {
   const b = D.boards[G.board], next = G.board + 1 < D.boards.length;
-  store.cleared[b.id] = true; save(); renderBoards(); track('won/' + b.id);
+  renderBoards(); track('won/' + b.id);
+  const r = lastResult || { sc: scoreFor(G), isBest: false, prev: null };
   const acts = [];
   if (next) acts.push({ id: 'next', label: `Next table: ${D.boards[G.board + 1].name}` });
   else acts.push({ id: 'menu', label: 'Back to the menu' });
   acts.push({ id: 'again', label: 'Play this table again', secondary: true });
   if (next) acts.push({ id: 'menu', label: 'Back to the menu', secondary: true });
-  const allDone = D.boards.every(x => store.cleared[x.id]);
-  openPanel('The table is clear', `<p>Well played. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'flower');
+  const allDone = D.boards.every(x => player().cleared[x.id]);
+  const lines = r.sc.parts.map(p => `<li class="${p[2] ? '' : 'missed'}"><span>${p[0]}</span><b>${p[2] ? '+' + p[1] : '–'}</b></li>`).join('');
+  const best = r.isBest ? `<p class="new-best">${r.prev === null ? 'First score on this table' : 'New best score'}</p>` : `<p class="old-best">Your best here: ${r.prev}</p>`;
+  openPanel('The table is clear', `<div class="result">${starRow(r.sc.stars)}<p class="score"><span>Score</span> <b>${r.sc.total}</b></p>${best}<ul class="breakdown">${lines}</ul></div>
+    <p>Well played, ${esc(player().name)}. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'flower');
 }
-const SHEETS = { tables: 'Tables', how: 'How to play', settings: 'Settings' };
+const SHEETS = { tables: 'Choose a table', how: 'How to play', settings: 'Settings', players: 'Players', scores: 'Scores' };
 function openSheet(name) {
   lastFocus = document.activeElement;
   $('#sheetTitle').textContent = SHEETS[name];
   $$('[data-body]').forEach(s => { s.hidden = s.dataset.body !== name; });
   if (name === 'settings') { renderPrivacy(); $('#trayNote').hidden = true; }
   if (name === 'tables') renderBoards();
+  if (name === 'players') { removing = null; renamingId = null; $('#addPlayer label').textContent = 'Add a player'; $('#addPlayer button').textContent = 'Add'; renderPlayers(); $('#nameMsg').textContent = ''; $('#newName').value = ''; }
+  if (name === 'scores') renderScores();
   $('#sheetLayer').hidden = false;
   $('#sheetLayer .panel').scrollTop = 0;
   $('#sheetTitle').focus();
@@ -543,17 +618,18 @@ function openSheet(name) {
 function closeSheet() { if ($('#sheetLayer').hidden) return; $('#sheetLayer').hidden = true; if (lastFocus && document.contains(lastFocus) && !lastFocus.closest('[hidden]')) lastFocus.focus(); }
 
 /* ---------- cover and tables ---------- */
-const inProgress = () => G && !G.won && G.history.length > 0;
-function nextBoard() { const i = D.boards.findIndex(b => !store.cleared[b.id]); return i < 0 ? 0 : i; }
+const inProgress = () => !!(G && !G.won && G.history.length > 0);
+function nextBoard() { const i = D.boards.findIndex(b => !player().cleared[b.id]); return i < 0 ? 0 : i; }
 function renderCover() {
-  const n = D.boards.filter(b => store.cleared[b.id]).length;
-  $('#stampRow').innerHTML = D.boards.map(b => `<i class="${store.cleared[b.id] ? 'on' : ''}"></i>`).join('') + `<span>${n} of ${D.boards.length} tables cleared</span>`;
+  $('#playerName').textContent = player().name;
+  const n = D.boards.filter(b => player().cleared[b.id]).length;
+  $('#stampRow').innerHTML = D.boards.map(b => `<i class="${player().cleared[b.id] ? 'on' : ''}"></i>`).join('') + `<span>${n} of ${D.boards.length} tables cleared</span>`;
   if (inProgress()) {
     const b = D.boards[G.board], cleared = G.tiles.filter(t => t.where === 'gone').length;
     $('#playLabel').textContent = 'Continue';
-    $('#playNext').textContent = `${b.name}, ${cleared} of ${G.tiles.length} cleared`;
+    $('#playNext').textContent = `${b.name}: ${cleared} of ${G.tiles.length} tiles cleared`;
   } else {
-    const i = nextBoard(), all = D.boards.every(b => store.cleared[b.id]);
+    const i = nextBoard(), all = D.boards.every(b => player().cleared[b.id]);
     $('#playLabel').textContent = 'Play';
     $('#playNext').textContent = all ? 'All tables cleared. Play the warm-up again' : `${D.boards[i].name}, table ${i + 1} of ${D.boards.length}`;
   }
@@ -563,12 +639,73 @@ function renderBoards() {
   $('#boardList').innerHTML = Object.keys(PARTS).map(part => {
     const items = D.boards.map((b, i) => [b, i]).filter(([b]) => String(b.part) === part);
     return `<h3 class="part-head">${PARTS[part][0]}</h3>${PARTS[part][1] ? `<p class="part-note">${PARTS[part][1]}</p>` : ''}<div class="boards">` + items.map(([b, i]) => {
-      const done = !!store.cleared[b.id];
+      const done = !!player().cleared[b.id], best = player().best[b.id];
       return `<button type="button" class="board-pick${done ? ' done' : ''}" data-play="${i}">
         <span class="num" aria-hidden="true">${done ? '<svg><use href="#u-tick"/></svg>' : i + 1}</span>
-        <b>${b.name}</b><small>${b.layout.length} tiles${done ? ', cleared' : ''}</small></button>`;
+        <b>${b.name}</b>${starRow(best ? best.stars : 0, best ? best.stars + ' of 3 stars' : 'Not cleared yet')}<small>${best ? 'Best ' + best.score : b.layout.length + ' tiles'}</small></button>`;
     }).join('') + '</div>';
   }).join('');
+}
+
+/* ---------- players ---------- */
+let removing = null;
+function renderPlayers() {
+  $('#playerList').innerHTML = store.players.map(p => {
+    const t = totals(p), cur = p.id === store.current;
+    if (removing === p.id) return `<div class="player-row confirm"><p>Remove <b>${esc(p.name)}</b> and all of their progress and scores? This can’t be undone.</p>
+      <div class="row-btns"><button type="button" class="btn" data-premove="${p.id}">Remove</button><button type="button" class="btn secondary" data-pkeep>Keep</button></div></div>`;
+    return `<div class="player-row${cur ? ' current' : ''}">
+      <button type="button" class="player-pick" data-pselect="${p.id}" aria-pressed="${cur}"><svg aria-hidden="true"><use href="#u-person"/></svg>
+        <span><b>${esc(p.name)}</b><small>${cur ? 'Playing now. ' : ''}${t.tables} of ${D.boards.length} tables, ${t.stars} stars${p.save ? ', a game saved' : ''}</small></span></button>
+      <div class="row-btns"><button type="button" class="btn secondary" data-prename="${p.id}">Rename</button>${store.players.length > 1 ? `<button type="button" class="btn secondary" data-pask="${p.id}">Remove</button>` : ''}</div></div>`;
+  }).join('');
+}
+function cleanName(v, exceptId) {
+  const n = v.replace(/\s+/g, ' ').trim().slice(0, 16);
+  if (!n) return [null, 'Type a name first.'];
+  if (store.players.some(p => p.id !== exceptId && p.name.toLowerCase() === n.toLowerCase())) return [null, `There’s already a player called ${n}.`];
+  return [n, ''];
+}
+function switchPlayer(id) {
+  if (id === store.current) return;
+  autosave();
+  store.current = id; save();
+  loadSave(); renderPlayers(); renderCover(); renderBoards();
+  $('#nameMsg').textContent = `Now playing as ${player().name}.`;
+  track('players/switch');
+}
+let renamingId = null;
+$('#addPlayer').addEventListener('submit', e => {
+  e.preventDefault();
+  const [n, err] = cleanName($('#newName').value, renamingId);
+  if (!n) { $('#nameMsg').textContent = err; $('#newName').focus(); return; }
+  if (renamingId) {
+    const p = store.players.find(x => x.id === renamingId); if (p) p.name = n;
+    renamingId = null; $('#addPlayer label').textContent = 'Add a player'; $('#addPlayer button').textContent = 'Add';
+    save(); renderPlayers(); renderCover(); $('#newName').value = ''; $('#nameMsg').textContent = `Renamed to ${n}.`;
+    return;
+  }
+  if (store.players.length >= 8) { $('#nameMsg').textContent = 'There’s room for 8 players. Remove one to add another.'; return; }
+  const id = 'p' + Date.now().toString(36);
+  store.players.push({ id, name: n, cleared: {}, best: {}, save: null });
+  $('#newName').value = ''; track('players/add');
+  switchPlayer(id);
+  $('#nameMsg').textContent = `Added ${n}. Now playing as ${n}.`;
+});
+
+let scoreView = 'all';
+function renderScores() {
+  $$('[data-scoreview]').forEach(b => b.setAttribute('aria-pressed', b.dataset.scoreview === scoreView ? 'true' : 'false'));
+  $('#tableSelectWrap').hidden = scoreView !== 'one';
+  const sel = $('#tableSelect');
+  if (!sel.options.length) sel.innerHTML = D.boards.map((b, i) => `<option value="${b.id}">${i + 1}. ${b.name}</option>`).join('');
+  let rows;
+  if (scoreView === 'all') rows = store.players.map(p => ({ p, ...totals(p) })).filter(r => r.score > 0).map(r => ({ p: r.p, score: r.score, sub: `${r.tables} tables, ${r.stars} stars`, stars: null }));
+  else rows = store.players.filter(p => p.best[sel.value]).map(p => ({ p, score: p.best[sel.value].score, stars: p.best[sel.value].stars, sub: '' }));
+  rows.sort((a, b) => b.score - a.score);
+  $('#rankList').innerHTML = rows.length ? rows.map((r, i) => `<li class="rank${r.p.id === store.current ? ' me' : ''}">
+      <span class="pos pos${i + 1}">${i + 1}</span><span class="who"><b>${esc(r.p.name)}</b>${r.sub ? `<small>${r.sub}</small>` : starRow(r.stars)}</span><span class="pts">${r.score}</span></li>`).join('')
+    : `<li class="empty">No scores yet. Clear a table to get on the board.</li>`;
 }
 
 /* ---------- views ---------- */
@@ -580,6 +717,7 @@ function enterPlay() {
   show('play');
   if (location.hash !== '#play') location.hash = 'play';
   layout();
+  if (G && G.lost) setTimeout(showLost, 150);
   $('#gameTitle').focus({ preventScroll: true });
 }
 function startBoard(i) {
@@ -617,6 +755,24 @@ document.addEventListener('click', e => {
     if (G && !$('[data-view="play"]').hidden) layout();
     return;
   }
+  if (d.pselect) { switchPlayer(d.pselect); return; }
+  if (d.pask) { removing = d.pask; renderPlayers(); const k = $('[data-pkeep]'); if (k) k.focus(); return; }
+  if (d.pkeep !== undefined) { removing = null; renderPlayers(); return; }
+  if (d.premove) {
+    const gone = store.players.find(p => p.id === d.premove);
+    store.players = store.players.filter(p => p.id !== d.premove); removing = null;
+    if (store.current === d.premove) { store.current = store.players[0].id; loadSave(); }
+    save(); renderPlayers(); renderCover(); renderBoards();
+    $('#nameMsg').textContent = `Removed ${gone ? gone.name : 'the player'}.`;
+    return;
+  }
+  if (d.prename) {
+    const p = store.players.find(x => x.id === d.prename); if (!p) return;
+    renamingId = p.id; $('#addPlayer label').textContent = `New name for ${p.name}`; $('#addPlayer button').textContent = 'Save name';
+    $('#newName').value = p.name; $('#newName').focus(); $('#newName').select();
+    return;
+  }
+  if (d.scoreview) { scoreView = d.scoreview; renderScores(); return; }
   if (d.panel) {
     const act = d.panel;
     if (act === 'undo') undo();
@@ -626,6 +782,7 @@ document.addEventListener('click', e => {
     else if (act === 'menu') goHome();
   }
 });
+$('#tableSelect').addEventListener('change', renderScores);
 $('#playBtn').addEventListener('click', () => { audio(); play(); });
 $$('[data-sound]').forEach(b => b.addEventListener('click', () => setSound(!settings.sound)));
 $('#soundOpt').addEventListener('change', e => setSound(e.target.checked));
@@ -655,7 +812,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Tab' && layer) {      // keep keyboard focus inside the open dialog
-    const f = $$('button:not([disabled]),input:not([disabled]),a[href]', layer).filter(x => !x.closest('[hidden]'));
+    const f = $$('button:not([disabled]),input:not([disabled]),select,a[href]', layer).filter(x => !x.closest('[hidden]'));
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
     if (e.shiftKey && (document.activeElement === first || !layer.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
@@ -675,10 +832,11 @@ const art = (k, cls) => `<span class="ct ${cls}">${face(k).replace('<span class=
 $('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('teapot', 'm');
 $('input[name="tray"][value="' + settings.tray + '"]').checked = true;
 $('#names').checked = settings.names;
+loadSave();
 applySize(); renderBoards(); renderCover(); renderSound();
 if (location.hash === '#play') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
 track('/');
 
 /* For automated checks only. */
-window.TM = { get game() { return G; }, pick, undo, hint, makeRoom, isFree: id => isFree(G.tiles[id], G.tiles), deal, store };
+window.TM = { get game() { return G; }, pick, undo, hint, makeRoom, isFree: id => isFree(G.tiles[id], G.tiles), deal, store, scoreFor, player };
 })();
