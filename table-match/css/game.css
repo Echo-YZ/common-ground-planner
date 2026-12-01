@@ -374,3 +374,81 @@ legend{font-weight:800;font-size:1.25rem;margin-bottom:.5rem;padding:0}
 .part-head:first-child{margin-top:.2rem}
 .part-note{font-size:1.02rem;color:var(--muted);margin:0 0 .6rem}
 #boardList .boards{margin-bottom:.4rem}
+
+/* ===== Landscape phones: table on the left, everything else in a column on the right ===== */
+@media (orientation:landscape) and (max-height:560px){
+  /* cover: art and title on the left, Play and menus on the right */
+  .crown svg{height:40px}
+  .sound-btn{top:.35rem;right:.5rem;min-height:2.6rem;padding:.2rem .7rem .2rem .45rem}
+  .cover-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;column-gap:2rem;width:100%;max-width:58rem;margin:0 auto;padding:.4rem 1.4rem .8rem}
+  .cover-stage{grid-column:1;grid-row:1 / span 4}
+  .cover-line,.play-btn,.stamp-row,.cover-menu{grid-column:2}
+  .cover-art{height:92px}
+  .cover-art .ct{top:6px;width:70px;height:70px;margin-left:-35px}
+  .logo{font-size:clamp(2.8rem,7.5vw,3.8rem)}
+  .rays{width:120%}
+  .cover-line{margin:.2rem auto .6rem;font-size:1rem}
+  .play-btn{min-height:4.4rem;font-size:1.9rem;max-width:none}
+  .stamp-row{margin-top:.6rem;max-width:none}
+  .cover-menu{margin-top:.7rem;max-width:none}
+  .cover-menu .tool{min-height:3.6rem}
+  .cover-foot{padding-top:.4rem}
+  .cover-foot p{font-size:.92rem}
+  .leaves svg{height:30px}
+
+  /* playing */
+  .play{display:grid;height:100vh;height:100dvh;overflow:hidden;
+    grid-template-columns:minmax(0,1fr) clamp(15rem,36%,24rem);grid-template-rows:auto auto minmax(0,1fr);
+    grid-template-areas:"stage hud" "stage status" "stage dock"}
+  .hud{grid-area:hud;border-bottom:0;border-left:3px solid var(--moss);padding:.4rem .6rem .3rem;gap:.3rem .35rem;grid-template-columns:auto 1fr;grid-template-areas:"menu btns" "title title"}
+  #backBtn{grid-area:menu}
+  .hud-right{grid-area:btns;justify-self:end}
+  .game-title{grid-area:title;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.5rem;text-align:left}
+  .game-title .meter{margin:0;max-width:none}
+  .hud-btn{min-width:3rem;min-height:3rem;font-size:.74rem;padding:.25rem}
+  .hud-btn svg{width:1.35rem;height:1.35rem}
+  .hud-right{gap:.3rem}
+  .game-title h1{font-size:1.02rem;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:9.5rem}
+  .meter{height:12px;border-width:2px;margin-bottom:.15rem}
+  .game-title p{font-size:.84rem;white-space:nowrap}
+  .status{grid-area:status;width:auto;max-width:none;margin:0;min-height:0;border:0;border-left:3px solid var(--moss);border-radius:0;box-shadow:none;background:var(--cream);padding:.1rem .7rem .3rem;font-size:.95rem;line-height:1.3;text-align:left}
+  .status.warn{background:var(--clay-tint);box-shadow:none}
+  .stage{grid-area:stage;min-height:0;overflow:auto;padding:.3rem .4rem;align-items:safe center;justify-content:safe center}
+  .dock{grid-area:dock;position:static;min-height:0;overflow:auto;border-top:0;border-left:3px solid var(--moss);box-shadow:none;padding:.2rem 0 calc(.5rem + env(safe-area-inset-bottom))}
+  .dock-inner{max-width:none;padding:0 .6rem 0 .7rem}
+  .tray-head{margin-bottom:.2rem}
+  .tray-head h2,.tray-head p{font-size:.95rem}
+  .tray{grid-template-columns:repeat(var(--lcols,4),minmax(0,2.9rem));justify-content:center;gap:5px;padding:6px}
+  .held{margin-bottom:.4rem;gap:.4rem}
+  .held p{font-size:.9rem}
+  .held .tile{width:48px;height:48px}
+  .actions{margin-top:.55rem;gap:.4rem}
+  .act{min-height:3.2rem;font-size:.95rem}
+  .act small{display:none}
+  .act svg{width:1.4rem;height:1.4rem}
+  .level-banner{top:50%}
+  .level-banner .ribbon>span{font-size:1.15rem}
+
+  /* dialogs */
+  .overlay{place-items:center;padding:.5rem}
+  .panel{max-height:calc(100dvh - 1rem);padding-top:.9rem;padding-bottom:1rem}
+  .panel.sheet{max-height:calc(100dvh - 1rem)}
+  .stamp{width:4.6rem;height:4.6rem}
+  .stamp-wrap{padding:.5rem 0 0}
+  .panel h2{font-size:1.4rem}
+  .boards{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (orientation:landscape) and (max-height:560px) and (min-width:800px){
+  .cover-menu .tool{flex-direction:row;gap:.45rem}
+}
+@media (orientation:landscape) and (max-height:560px) and (min-width:900px){
+  .boards{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .hud{padding-top:.3rem;padding-bottom:.2rem}
+  .hud-btn{min-height:2.75rem;min-width:2.9rem}
+  .tray{grid-template-columns:repeat(var(--lcols,4),minmax(0,2.6rem))}
+  .actions{margin-top:.4rem}
+  .act{min-height:2.9rem}
+}
+@media (orientation:landscape) and (max-height:560px){.table::before{inset:3px}}

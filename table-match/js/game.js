@@ -343,23 +343,43 @@ function face(kind) {
 }
 const elFor = id => { const t = G.tiles[id]; return t.where === 'held' ? $(`#held [data-id="${id}"]`) : (t.where === 'tray' ? $(`#tray [data-id="${id}"]`) : tableEls[id]); };
 const MIN_TILE = 56;
+// Landscape phones: the table sits beside the tray, and a tall table is turned a quarter so it uses the width.
+// Turning swaps x and y for drawing only; which tiles cover which is unchanged.
+const SIDEWAYS = '(orientation: landscape) and (max-height: 560px)';
+const sideways = () => !!(window.matchMedia && window.matchMedia(SIDEWAYS).matches);
+let turned = false;
+const view = t => turned ? { x: t.y, y: t.x } : { x: t.x, y: t.y };
 function geometry() {
   const b = D.boards[G.board];
-  const xs = b.layout.map(p => p[0]), ys = b.layout.map(p => p[1]);
-  const minX = Math.min(...xs), maxX = Math.max(...xs) + 2, minY = Math.min(...ys), maxY = Math.max(...ys) + 2;
+  const xs0 = b.layout.map(p => p[0]), ys0 = b.layout.map(p => p[1]);
+  const box = (xs, ys) => ({ minX: Math.min(...xs), minY: Math.min(...ys), spanX: Math.max(...xs) + 2 - Math.min(...xs), spanY: Math.max(...ys) + 2 - Math.min(...ys) });
   const stage = $('#stage'), cs = getComputedStyle(stage);
-  const pad = 10, spanX = maxX - minX, spanY = maxY - minY;
-  const availW = Math.min(stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), 640);
-  let unit = (availW - pad * 2) / spanX;
-  // also fit the height between the status line and the dock, but never shrink a tile below MIN_TILE
-  const top = stage.getBoundingClientRect().top + window.scrollY;
-  const availH = window.innerHeight - top - $('#dock').offsetHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 10;
-  const unitH = (availH - pad * 2 - 6) / spanY, minUnit = (MIN_TILE + 5) / 2 + 0.5;
-  if (unitH < unit) unit = Math.max(unitH, Math.min(unit, minUnit));
-  return { minX, minY, unit, pad, w: spanX * unit + pad * 2, h: spanY * unit + pad * 2 + 6 };
+  const side = sideways(), pad = side ? 6 : 10, minUnit = (MIN_TILE + 5) / 2 + 0.5;
+  const availW = Math.min(stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), side ? 900 : 640);
+  let availH;
+  if (side) availH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 4;
+  else {
+    const top = stage.getBoundingClientRect().top + window.scrollY;
+    availH = window.innerHeight - top - $('#dock').offsetHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 10;
+  }
+  const fit = k => Math.min((availW - pad * 2) / k.spanX, (availH - pad * 2 - 6) / k.spanY);
+  let k = box(xs0, ys0), unit;
+  if (side) {
+    // sideways: draw the table whichever way round gives bigger tiles; never smaller than MIN_TILE (the table scrolls instead)
+    const t = box(ys0, xs0);
+    turned = fit(t) > fit(k) + 0.01;
+    if (turned) k = t;
+    unit = Math.max(fit(k), minUnit);
+  } else {
+    turned = false;
+    unit = (availW - pad * 2) / k.spanX;
+    const unitH = (availH - pad * 2 - 6) / k.spanY;
+    if (unitH < unit) unit = Math.max(unitH, Math.min(unit, minUnit));
+  }
+  return { minX: k.minX, minY: k.minY, unit, pad, w: k.spanX * unit + pad * 2, h: k.spanY * unit + pad * 2 + 6 };
 }
 function buildTable() {
-  const table = $('#table'); table.innerHTML = ''; tableEls = {};
+  const table = $('#table'); table.innerHTML = ''; tableEls = {}; table.dataset.order = 'upright';
   table.classList.toggle('names', settings.names);
   // reading order for keyboard and screen readers: top to bottom, left to right, upper layers first
   const order = G.tiles.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x) || (b.z - a.z));
@@ -380,14 +400,24 @@ function layout() {
   if (!G) return;
   const g = geometry(), table = $('#table');
   table.style.width = g.w + 'px'; table.style.height = g.h + 'px';
+  table.classList.toggle('turned', turned);
   const size = g.unit * 2 - 5;
   G.tiles.forEach(t => {
     const el = tableEls[t.id]; if (!el) return;
+    const v = view(t);
     el.style.width = el.style.height = size + 'px';
-    el.style.left = (g.pad + (t.x - g.minX) * g.unit + 3 - t.z * 3) + 'px';
-    el.style.top = (g.pad + (t.y - g.minY) * g.unit + 3 - t.z * 4) + 'px';
+    el.style.left = (g.pad + (v.x - g.minX) * g.unit + 3 - t.z * 3) + 'px';
+    el.style.top = (g.pad + (v.y - g.minY) * g.unit + 3 - t.z * 4) + 'px';
     el.style.zIndex = 10 + t.z * 10;
   });
+  const want = turned ? 'turned' : 'upright';
+  if (table.dataset.order !== want) {   // keep Tab order matching what is on screen: top to bottom, left to right, upper layers first
+    table.dataset.order = want;
+    const f = document.activeElement;
+    G.tiles.slice().sort((a, b) => view(a).y - view(b).y || view(a).x - view(b).x || b.z - a.z)
+      .forEach(t => { if (tableEls[t.id]) table.appendChild(tableEls[t.id]); });
+    if (f && table.contains(f)) f.focus({ preventScroll: true });
+  }
 }
 function render(movedId, fromRect) {
   const b = D.boards[G.board];
@@ -396,7 +426,7 @@ function render(movedId, fromRect) {
     const el = tableEls[t.id]; if (!el) return;
     const onBoard = t.where === 'board';
     el.hidden = !onBoard;
-    if (!onBoard) return;
+    if (!onBoard) { el.tabIndex = -1; return; }
     const free = isFree(t, G.tiles);
     if (free && el.classList.contains('covered') && !reduceMotion()) { el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal'); }
     el.classList.toggle('covered', !free);
@@ -424,6 +454,7 @@ function render(movedId, fromRect) {
   // tray
   const tray = $('#tray');
   tray.style.setProperty('--cols', G.capacity <= 7 ? G.capacity : 5);
+  tray.style.setProperty('--lcols', G.capacity <= 7 ? 4 : 5);
   const slots = [];
   for (let i = 0; i < G.capacity; i++) {
     const id = G.tray[i];
@@ -635,6 +666,7 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('hashchange', () => { if (location.hash !== '#play' && !$('[data-view="play"]').hidden) goHome(); });
 let rT = null;
+if (window.matchMedia) { const mq = window.matchMedia(SIDEWAYS); const relayout = () => { if (G && !$('[data-view="play"]').hidden) layout(); }; mq.addEventListener ? mq.addEventListener('change', relayout) : mq.addListener(relayout); }
 window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G && !$('[data-view="play"]').hidden) layout(); }, 60); });
 
 /* ---------- start ---------- */
