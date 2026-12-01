@@ -18,7 +18,82 @@ const STORE_KEY = 'cg-table-match';
 const store = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } })();
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* private mode: keep going */ } }
 store.cleared = store.cleared || {};
-const settings = { tray: store.tray === 9 ? 9 : 7, names: !!store.names, size: ['m', 'l', 'xl'].includes(store.size) ? store.size : 'm' };
+const settings = { tray: store.tray === 9 ? 9 : 7, names: !!store.names, size: ['m', 'l', 'xl'].includes(store.size) ? store.size : 'm', sound: store.sound !== false };
+
+/* ---------- sound: small synthesised effects, no audio files ---------- */
+let AC = null;
+function audio() {
+  if (!settings.sound) return null;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; } catch (e) { return null; }
+}
+function tone(freq, start, dur, type, vol, slideTo) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + start, o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.15, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.03);
+}
+const SFX = {
+  tap: () => { tone(540, 0, 0.09, 'triangle', 0.16, 380); tone(1080, 0, 0.04, 'sine', 0.05); },
+  match: () => [784, 988, 1175].forEach((f, i) => tone(f, 0.18 + i * 0.07, 0.3, 'triangle', 0.13)),
+  win: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.11, 0.42, 'triangle', 0.13)); tone(1568, 0.62, 0.7, 'sine', 0.08); },
+  nope: () => tone(190, 0, 0.15, 'sine', 0.2, 120),
+  undo: () => tone(720, 0, 0.16, 'sine', 0.12, 420),
+  hint: () => { tone(1319, 0, 0.3, 'sine', 0.1); tone(1760, 0.08, 0.35, 'sine', 0.07); },
+  room: () => tone(300, 0, 0.22, 'triangle', 0.12, 640),
+  full: () => { tone(392, 0, 0.25, 'triangle', 0.12); tone(330, 0.18, 0.35, 'triangle', 0.12); }
+};
+function sfx(name) { if (settings.sound && SFX[name]) { try { SFX[name](); } catch (e) { /* no sound is fine */ } } }
+
+/* ---------- visual effects (skipped when reduced motion is on) ---------- */
+const KIND_COLOUR = { apple: '#C88766', pear: '#98A283', carrot: '#D98B45', bread: '#C9955B', teapot: '#6D8493', boot: '#4B5937', fish: '#3E5361', flower: '#D9A93E' };
+const CHEERS = ['Lovely!', 'Nice one!', 'Well spotted!', 'Spot on!', 'Brilliant!'];
+let cheerN = 0;
+function burst(x, y, colour) {
+  if (reduceMotion()) return;
+  const fx = $('#fx');
+  for (let i = 0; i < 10; i++) {
+    const p = document.createElement('span'), a = (i / 10) * Math.PI * 2 + Math.random() * 0.4, d = 50 + Math.random() * 45;
+    p.className = 'petal';
+    p.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;--r:${rand(240) - 120}deg;--s:${16 + rand(12)}px;--c:${i % 3 ? colour : '#D9A93E'}`;
+    fx.appendChild(p); setTimeout(() => p.remove(), 800);
+  }
+}
+function cheer(x, y) {
+  if (reduceMotion()) return;
+  const c = document.createElement('span');
+  c.className = 'cheer'; c.textContent = CHEERS[cheerN++ % CHEERS.length];
+  c.style.left = x + 'px'; c.style.top = y + 'px';
+  $('#fx').appendChild(c); setTimeout(() => c.remove(), 1200);
+}
+function confetti() {
+  if (reduceMotion()) return;
+  const fx = $('#fx'), cols = ['#C88766', '#D9A93E', '#98A283', '#F0DDC6', '#6D8493', '#FFFCF7'];
+  for (let i = 0; i < 46; i++) {
+    const p = document.createElement('span');
+    p.className = 'confetti';
+    p.style.cssText = `left:${rand(100)}vw;--s:${14 + rand(16)}px;--c:${cols[i % cols.length]};--t:${1.8 + Math.random() * 1.4}s;--d:${rand(700)}ms;--dx:${rand(160) - 80}px;--r:${rand(720) - 360}deg`;
+    fx.appendChild(p); setTimeout(() => p.remove(), 4200);
+  }
+}
+function showBanner(b, i) {
+  const el = $('#levelBanner');
+  $('#bannerText').textContent = `Table ${i + 1}: ${b.name}`;
+  $('#bannerSub').textContent = `${b.layout.length} tiles`;
+  el.hidden = true; void el.offsetWidth; el.hidden = false;
+  clearTimeout(showBanner.t); showBanner.t = setTimeout(() => { el.hidden = true; }, 1950);
+}
+function renderSound() {
+  $$('[data-sound]').forEach(b => {
+    b.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
+    b.querySelector('use').setAttribute('href', settings.sound ? '#u-sound' : '#u-mute');
+    const label = b.querySelector('span');
+    if (b.classList.contains('sound-btn')) label.textContent = settings.sound ? 'Sound on' : 'Sound off';
+  });
+  const o = $('#soundOpt'); if (o) o.checked = settings.sound;
+}
+function setSound(on) { settings.sound = on; store.sound = on; save(); renderSound(); track('sound/' + (on ? 'on' : 'off')); if (on) sfx('tap'); }
 
 /* ---------- anonymous counting (public site only). Only event names are sent. ---------- */
 const ANALYTICS = { goatcounter: 'future-community', hosts: ['echo-yz.github.io'] };
@@ -90,6 +165,7 @@ function newGame(boardIndex, sameDeal) {
   $('#gameTitle').textContent = b.name;
   buildTable();
   closePanel();
+  if (!sameDeal) showBanner(b, boardIndex);
   status(b.id === 'warm-up' ? 'Tap a tile that isn’t covered. It goes into the tray below.' : 'Tap a tile that isn’t covered.');
   render();
   // the very first game: ring one tile so it's clear where to start
@@ -129,8 +205,17 @@ function pick(id) {
   if (same.length >= 3) {
     same.slice(0, 3).forEach(x => { G.tiles[x].clearing = true; });
     msg = `Three ${PLURAL[t.kind]} matched and cleared.`;
-    setTimeout(finishClear, reduceMotion() ? 0 : 380);
+    setTimeout(finishClear, reduceMotion() ? 0 : 600);
+    sfx('tap'); sfx('match');
+    const kind = t.kind;
+    setTimeout(() => {      // celebrate where the three were
+      const els = $$('#tray .slot.clearing'); if (!els.length) return;
+      const r1 = els[0].getBoundingClientRect(), r2 = els[els.length - 1].getBoundingClientRect();
+      const x = (r1.left + r2.right) / 2, y = (r1.top + r1.bottom) / 2;
+      burst(x, y, KIND_COLOUR[kind]); cheer(x, y - r1.height * 0.9);
+    }, reduceMotion() ? 0 : 230);
   } else {
+    sfx('tap');
     const left = G.capacity - trayCount();
     msg = `${D.kinds[t.kind].name} added to the tray. ${left} ${left === 1 ? 'space' : 'spaces'} left.`;
     if (left <= 0) G.lost = true;
@@ -145,18 +230,19 @@ function finishClear() {
   G.tiles.forEach(t => { if (t.clearing && t.where === 'tray') { t.where = 'gone'; t.clearing = false; changed = true; } });
   G.tray = G.tray.filter(id => G.tiles[id].where === 'tray');
   if (!changed) return;
-  if (G.tiles.every(t => t.where === 'gone')) { G.won = true; render(); setTimeout(showWon, reduceMotion() ? 0 : 250); return; }
+  if (G.tiles.every(t => t.where === 'gone')) { G.won = true; render(); sfx('win'); confetti(); setTimeout(showWon, reduceMotion() ? 0 : 650); return; }
   render();
 }
 function nope(id) {
   const el = elFor(id); if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+  sfx('nope');
   status('That tile is covered. Clear the tiles on top of it first.', true);
 }
 function undo() {
   if (!G || !G.history.length) { status('Nothing to undo yet.'); return; }
   restore(G.history.pop());
   if (!G.undoCounted) { G.undoCounted = true; track('undo'); }
-  closePanel(); render();
+  closePanel(); render(); sfx('undo');
   status('Undone. Take your time.');
 }
 function makeRoom() {
@@ -169,7 +255,7 @@ function makeRoom() {
   const moved = movable.slice(0, 3);
   moved.forEach(id => { G.tiles[id].where = 'held'; });
   G.tray = G.tray.filter(id => !moved.includes(id));
-  G.held = moved; G.roomLeft--; G.lost = false; track('make-room');
+  G.held = moved; G.roomLeft--; G.lost = false; track('make-room'); sfx('room');
   closePanel(); render();
   status(`Moved ${moved.length} ${moved.length === 1 ? 'tile' : 'tiles'} out of the tray. Tap ${moved.length === 1 ? 'it' : 'them'} to use ${moved.length === 1 ? 'it' : 'them'} again.`);
 }
@@ -232,7 +318,7 @@ function hint() {
   }
   if (t === undefined) t = bestMove();
   if (!t) return;
-  G.hintId = t.id; render();
+  G.hintId = t.id; render(); sfx('hint');
   const el = elFor(t.id); if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
   status(`Try the ${D.kinds[t.kind].name.toLowerCase()} with the orange ring.`);
 }
@@ -268,6 +354,10 @@ function buildTable() {
     el.type = 'button'; el.className = 'tile'; el.dataset.id = t.id;
     el.innerHTML = face(t.kind);
     el.addEventListener('click', () => pick(t.id));
+    if (!reduceMotion()) {   // tiles drop onto the table, lower layers first
+      el.classList.add('deal'); el.style.setProperty('--d', Math.min(900, (t.z * order.length / 3 + order.indexOf(t)) * 14) + 'ms');
+      el.addEventListener('animationend', e => { if (e.target === el) el.classList.remove('deal'); });
+    }
     table.appendChild(el); tableEls[t.id] = el;
   });
   layout();
@@ -294,6 +384,7 @@ function render(movedId, fromRect) {
     el.hidden = !onBoard;
     if (!onBoard) return;
     const free = isFree(t, G.tiles);
+    if (free && el.classList.contains('covered') && !reduceMotion()) { el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal'); }
     el.classList.toggle('covered', !free);
     el.classList.toggle('hint', G.hintId === t.id);
     el.tabIndex = free ? 0 : -1;
@@ -354,7 +445,7 @@ function render(movedId, fromRect) {
       target.style.visibility = 'hidden';
       document.body.appendChild(fly);
       requestAnimationFrame(() => requestAnimationFrame(() => { fly.style.transform = 'none'; }));
-      const done = () => { fly.remove(); const t2 = $(`#tray [data-id="${movedId}"]`); if (t2) t2.style.visibility = ''; };
+      const done = () => { if (!fly.isConnected) return; fly.remove(); const t2 = $(`#tray [data-id="${movedId}"]`); if (t2) { t2.style.visibility = ''; t2.classList.add('land'); } };
       fly.addEventListener('transitionend', done, { once: true }); setTimeout(done, 400);
     }
   }
@@ -367,7 +458,7 @@ const openLayer = () => $$('.overlay').find(o => !o.hidden);
 function openPanel(title, body, actions, art) {
   lastFocus = document.activeElement;
   $('#panelTitle').textContent = title; $('#panelBody').innerHTML = body;
-  $('#panelArt').innerHTML = art ? [0, 1, 2].map(() => `<span class="pt">${face(art).replace('<span class="tile-name">' + SHORT[art] + '</span>', '')}</span>`).join('') : '';
+  $('#panelArt').innerHTML = art ? `<div class="stamp-wrap"><div class="stamp"><svg aria-hidden="true"><use href="#i-${art}"></use></svg></div></div><p class="ribbon"><span>${art === 'flower' ? 'Table cleared!' : ''}</span></p>` : '';
   $('#panelActions').innerHTML = actions.map(a => `<button type="button" class="btn ${a.secondary ? 'secondary' : ''}" data-panel="${a.id}">${a.label}</button>`).join('');
   $('#overlay').hidden = false;
   const first = $('#panelActions .btn'); (first || $('#panelTitle')).focus();
@@ -375,7 +466,7 @@ function openPanel(title, body, actions, art) {
 function closePanel() { if ($('#overlay').hidden) return; $('#overlay').hidden = true; if (lastFocus && document.contains(lastFocus) && !lastFocus.closest('[hidden]')) lastFocus.focus(); }
 function showLost() {
   if (!G || !G.lost) return;
-  track('tray-full/' + D.boards[G.board].id);
+  track('tray-full/' + D.boards[G.board].id); sfx('full');
   const acts = [{ id: 'undo', label: 'Undo my last move' }];
   if (G.roomLeft > 0 && !G.held.length) acts.push({ id: 'room', label: `Make room (${G.roomLeft} left)`, secondary: true });
   acts.push({ id: 'restart', label: 'Start this table again', secondary: true });
@@ -485,7 +576,9 @@ document.addEventListener('click', e => {
     else if (act === 'menu') goHome();
   }
 });
-$('#playBtn').addEventListener('click', play);
+$('#playBtn').addEventListener('click', () => { audio(); play(); });
+$$('[data-sound]').forEach(b => b.addEventListener('click', () => setSound(!settings.sound)));
+$('#soundOpt').addEventListener('change', e => setSound(e.target.checked));
 $('#sheetClose').addEventListener('click', closeSheet);
 $('#undoBtn').addEventListener('click', undo);
 $('#hintBtn').addEventListener('click', hint);
@@ -531,7 +624,7 @@ const art = (k, cls) => `<span class="ct ${cls}">${face(k).replace('<span class=
 $('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('teapot', 'm');
 $('input[name="tray"][value="' + settings.tray + '"]').checked = true;
 $('#names').checked = settings.names;
-applySize(); renderBoards(); renderCover();
+applySize(); renderBoards(); renderCover(); renderSound();
 if (location.hash === '#play') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
 track('/');
 
