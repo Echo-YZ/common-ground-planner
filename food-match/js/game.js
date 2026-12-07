@@ -1,4 +1,4 @@
-/* Table Match – a gentle three-of-a-kind stacking game for the Common Ground concept.
+/* Food Match (formerly Table Match) – a gentle three-of-a-kind stacking game for the Common Ground concept.
    Runs in the browser with no account and no server. Every board is dealt from a hidden solution,
    so it can always be cleared. Settings and cleared tables are kept in this browser only.
    On the public site (and only there) anonymous event counts go to GoatCounter. */
@@ -114,7 +114,7 @@ function canTrack() { return analyticsReady() && !optedOut() && !privacySignal()
 function track(name) {
   if (!canTrack()) return;
   const isPage = name === '/';
-  const q = new URLSearchParams({ p: isPage ? '/table-match/' : '/table-match/' + name, t: isPage ? 'Table Match' : 'Table Match: ' + name, e: isPage ? 'false' : 'true', rnd: Math.random().toString(36).slice(2) });
+  const q = new URLSearchParams({ p: isPage ? '/food-match/' : '/food-match/' + name, t: isPage ? 'Food Match' : 'Food Match: ' + name, e: isPage ? 'false' : 'true', rnd: Math.random().toString(36).slice(2) });
   const url = `https://${ANALYTICS.goatcounter}.goatcounter.com/count?${q}`;
   try { if (navigator.sendBeacon && navigator.sendBeacon(url)) return; } catch (e) { /* fall through */ }
   try { const img = new Image(); img.referrerPolicy = 'no-referrer'; img.src = url; } catch (e) { /* ignore */ }
@@ -601,7 +601,7 @@ function showWon() {
   openPanel('The table is clear', `<div class="result">${starRow(r.sc.stars)}<p class="score"><span>Score</span> <b>${r.sc.total}</b></p>${best}<ul class="breakdown">${lines}</ul></div>
     <p>Well played, ${esc(player().name)}. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'stamp');
 }
-const SHEETS = { tables: 'Choose a table', how: 'How to play', settings: 'Settings', players: 'Players', scores: 'Scores' };
+const SHEETS = { tables: 'Choose a table', how: 'How to play', settings: 'Settings', players: 'Players', scores: 'Scores', facts: 'Food facts' };
 function openSheet(name) {
   lastFocus = document.activeElement;
   $('#sheetTitle').textContent = SHEETS[name];
@@ -610,6 +610,7 @@ function openSheet(name) {
   if (name === 'tables') renderBoards();
   if (name === 'players') { removing = null; renamingId = null; $('#addPlayer label').textContent = 'Add a player'; $('#addPlayer button').textContent = 'Add'; renderPlayers(); $('#nameMsg').textContent = ''; $('#newName').value = ''; }
   if (name === 'scores') renderScores();
+  if (name === 'facts') renderFacts();
   $('#sheetLayer').hidden = false;
   $('#sheetLayer .panel').scrollTop = 0;
   $('#sheetTitle').focus();
@@ -633,6 +634,9 @@ function renderCover() {
     $('#playLabel').textContent = 'Play';
     $('#playNext').textContent = all ? 'All tables cleared. Play the warm-up again' : `${D.boards[i].name}, table ${i + 1} of ${D.boards.length}`;
   }
+}
+function renderFacts() {
+  $('#factList').innerHTML = D.boards.map(b => `<li${player().cleared[b.id] ? ' class="done"' : ''}><b>${b.name}</b><span>${b.fact}</span><small>${b.factSource}</small></li>`).join('');
 }
 const PARTS = { 1: ['Part 1: Around the neighbourhood', ''], 2: ['Part 2: Tall tables', 'Taller piles, in shapes inspired by classic mahjong-solitaire layouts. Plan a few moves ahead.'] };
 function renderBoards() {
@@ -829,7 +833,6 @@ window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() =
 /* ---------- start ---------- */
 $('#icons').innerHTML = window.TM_ICONS;
 const art = (k, cls) => `<span class="ct ${cls}">${face(k).replace('<span class="tile-name">' + SHORT[k] + '</span>', '')}</span>`;
-$('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('egg', 'm');
 $('input[name="tray"][value="' + settings.tray + '"]').checked = true;
 $('#names').checked = settings.names;
 loadSave();
