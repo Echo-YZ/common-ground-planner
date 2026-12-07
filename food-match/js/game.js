@@ -634,6 +634,7 @@ function renderCover() {
     $('#playLabel').textContent = 'Play';
     $('#playNext').textContent = all ? 'All tables cleared. Play the warm-up again' : `${D.boards[i].name}, table ${i + 1} of ${D.boards.length}`;
   }
+  $('#playBtn').classList.toggle('long', $('#playLabel').textContent.length > 5);
 }
 function renderFacts() {
   $('#factList').innerHTML = D.boards.map(b => `<li${player().cleared[b.id] ? ' class="done"' : ''}><b>${b.name}</b><span>${b.fact}</span><small>${b.factSource}</small></li>`).join('');
