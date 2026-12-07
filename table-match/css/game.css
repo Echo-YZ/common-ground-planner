@@ -66,8 +66,8 @@ a{color:var(--slate-ink);text-decoration-thickness:2px;text-underline-offset:.18
 
 /* Tiles: a raised face when free; sunk and greyed when covered, so the difference does not depend on colour alone */
 .tile-face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:linear-gradient(180deg,#FFFFFF 0%,#FFF7E2 100%);border:2px solid var(--moss-deep);border-radius:12px;box-shadow:0 5px 0 #B9A77A,0 6px 0 var(--moss-deep)}
-.tile-face svg{width:72%;height:72%}
-.names .tile-face svg{width:58%;height:58%}
+.tile-face svg{width:84%;height:84%}
+.names .tile-face svg{width:68%;height:68%}
 .tile-name{display:none;font-size:clamp(.72rem,2.7vw,.92rem);font-weight:800;line-height:1;color:var(--ink)}
 .names .tile-name{display:block}
 
@@ -176,7 +176,7 @@ a{color:var(--slate-ink);text-decoration-thickness:2px;text-underline-offset:.18
 .tray.low{outline:4px solid var(--clay);outline-offset:2px}
 .slot{aspect-ratio:1;border-radius:10px;border:2px dashed rgba(255,246,226,.55);background:rgba(255,246,226,.12);position:relative}
 .slot .tile-face{box-shadow:0 3px 0 var(--moss-deep)}
-.slot .tile-face svg{width:76%;height:76%}
+.slot .tile-face svg{width:88%;height:88%}
 .slot.clearing .tile-face{background:var(--select);transform:scale(.85);transition:transform .3s,opacity .3s;opacity:.4}
 .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-top:.8rem}
 .act{min-height:4.5rem;font-size:1.08rem}

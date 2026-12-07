@@ -7,8 +7,8 @@
 const D = window.TM_DATA;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const PLURAL = { apple: 'apples', pear: 'pears', carrot: 'carrots', bread: 'loaves of bread', teapot: 'teapots', boot: 'walking boots', fish: 'fish', flower: 'flowers', egg: 'eggs', jam: 'jars of jam' };
-const SHORT = { apple: 'Apple', pear: 'Pear', carrot: 'Carrot', bread: 'Bread', teapot: 'Teapot', boot: 'Boot', fish: 'Fish', flower: 'Flower', egg: 'Egg', jam: 'Jam' };
+const PLURAL = { apple: 'apples', pear: 'heads of broccoli', carrot: 'carrots', bread: 'potatoes', teapot: 'cucumbers', boot: 'cabbages', fish: 'pieces of meat', flower: 'blueberries', egg: 'eggs', jam: 'wedges of cheese' };
+const SHORT = { apple: 'Apple', pear: 'Broccoli', carrot: 'Carrot', bread: 'Potato', teapot: 'Cucumber', boot: 'Cabbage', fish: 'Meat', flower: 'Blueberry', egg: 'Egg', jam: 'Cheese' };
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rand = n => Math.floor(Math.random() * n);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,7 +55,7 @@ const SFX = {
 function sfx(name) { if (settings.sound && SFX[name]) { try { SFX[name](); } catch (e) { /* no sound is fine */ } } }
 
 /* ---------- visual effects (skipped when reduced motion is on) ---------- */
-const KIND_COLOUR = { apple: '#B5664E', pear: '#90A575', carrot: '#E8913A', bread: '#D29C55', teapot: '#6F8A8C', boot: '#434716', fish: '#4E6878', flower: '#E8B54A', egg: '#F2E3B0', jam: '#9E3A35' };
+const KIND_COLOUR = { apple: '#C9361E', pear: '#5FA82E', carrot: '#F07A1E', bread: '#D2A93A', teapot: '#3F8A22', boot: '#7B2E8E', fish: '#D9574A', flower: '#4A3AA8', egg: '#F5C23A', jam: '#F2C230' };
 const CHEERS = ['Lovely!', 'Nice one!', 'Well spotted!', 'Spot on!', 'Brilliant!'];
 let cheerN = 0;
 function burst(x, y, colour) {
@@ -572,7 +572,7 @@ const openLayer = () => $$('.overlay').find(o => !o.hidden);
 function openPanel(title, body, actions, art) {
   lastFocus = document.activeElement;
   $('#panelTitle').textContent = title; $('#panelBody').innerHTML = body;
-  $('#panelArt').innerHTML = art ? `<div class="stamp-wrap"><div class="stamp"><svg aria-hidden="true"><use href="#i-${art}"></use></svg></div></div><p class="ribbon"><span>${art === 'flower' ? 'Table cleared!' : ''}</span></p>` : '';
+  $('#panelArt').innerHTML = art ? `<div class="stamp-wrap"><div class="stamp"><svg aria-hidden="true"><use href="#i-${art}"></use></svg></div></div><p class="ribbon"><span>${art === 'stamp' ? 'Table cleared!' : ''}</span></p>` : '';
   $('#panelActions').innerHTML = actions.map(a => `<button type="button" class="btn ${a.secondary ? 'secondary' : ''}" data-panel="${a.id}">${a.label}</button>`).join('');
   $('#overlay').hidden = false;
   const first = $('#panelActions .btn'); (first || $('#panelTitle')).focus();
@@ -599,7 +599,7 @@ function showWon() {
   const lines = r.sc.parts.map(p => `<li class="${p[2] ? '' : 'missed'}"><span>${p[0]}</span><b>${p[2] ? '+' + p[1] : '–'}</b></li>`).join('');
   const best = r.isBest ? `<p class="new-best">${r.prev === null ? 'First score on this table' : 'New best score'}</p>` : `<p class="old-best">Your best here: ${r.prev}</p>`;
   openPanel('The table is clear', `<div class="result">${starRow(r.sc.stars)}<p class="score"><span>Score</span> <b>${r.sc.total}</b></p>${best}<ul class="breakdown">${lines}</ul></div>
-    <p>Well played, ${esc(player().name)}. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'flower');
+    <p>Well played, ${esc(player().name)}. You cleared all ${G.tiles.length} tiles${allDone && !next ? ', and every table in the game' : ''}.</p><p class="fact">${b.fact}<small>${b.factSource}</small></p>`, acts, 'stamp');
 }
 const SHEETS = { tables: 'Choose a table', how: 'How to play', settings: 'Settings', players: 'Players', scores: 'Scores' };
 function openSheet(name) {
@@ -829,7 +829,7 @@ window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() =
 /* ---------- start ---------- */
 $('#icons').innerHTML = window.TM_ICONS;
 const art = (k, cls) => `<span class="ct ${cls}">${face(k).replace('<span class="tile-name">' + SHORT[k] + '</span>', '')}</span>`;
-$('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('teapot', 'm');
+$('#coverArt').innerHTML = art('bread', 'back l') + art('fish', 'back r') + art('apple', 'l') + art('pear', 'r') + art('egg', 'm');
 $('input[name="tray"][value="' + settings.tray + '"]').checked = true;
 $('#names').checked = settings.names;
 loadSave();
